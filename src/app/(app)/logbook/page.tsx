@@ -1,4 +1,3 @@
-import { AppShell } from "@/components/AppShell";
 import { LogbookClient } from "@/components/LogbookClient";
 import { canViewAllParcels } from "@/lib/auth";
 import { requirePageUser } from "@/lib/page-auth";
@@ -11,11 +10,9 @@ export default async function LogbookPage() {
   const initialData = listLogbook({ dateField: "activity" }, user);
 
   return (
-    <AppShell user={user}>
-      <LogbookClient
-        initialData={initialData}
-        canViewAll={canViewAllParcels(user)}
-      />
-    </AppShell>
+    <LogbookClient
+      initialData={initialData}
+      canViewAll={canViewAllParcels(user)}
+    />
   );
 }

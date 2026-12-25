@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { RotateCcw, Send, Clock, ShieldCheck } from "lucide-react";
+import React from "react";
+import { Send } from "lucide-react";
 import { formatDateTimeVN } from "@/lib/format";
 import type { ConfirmMethod } from "@/lib/types";
 
@@ -323,12 +323,10 @@ export function ConfirmResultCelebration({
   confirmedByName,
   confirmedByDept,
   confirmedAt,
-  confirmMethod,
   checkedCount,
   totalCount,
   webhookStatus,
 }: ConfirmResultCelebrationProps) {
-  const [playKey, setPlayKey] = useState(0);
   const isFull = status === "confirmed";
   const countText =
     checkedCount !== undefined && totalCount !== undefined
@@ -338,49 +336,18 @@ export function ConfirmResultCelebration({
   const headline = isFull
     ? justConfirmed
       ? "Cảm ơn bạn đã xác nhận!"
-      : "Hồ sơ đã xác nhận nhận đủ"
+      : "Hồ sơ đã được xác nhận đủ"
     : justConfirmed
-      ? "Cảm ơn bạn đã báo — mình sẽ bổ sung ngay!"
-      : "Đã ghi nhận báo thiếu — đang bổ sung";
+      ? "Cảm ơn bạn đã báo — sẽ bổ sung ngay!"
+      : "Đã ghi nhận thiếu — đang bổ sung";
 
-  let zaloPill: React.ReactNode = null;
-  if (justConfirmed) {
-    if (webhookStatus === "sent") {
-      zaloPill = (
-        <div
-          className={`zalo-status-pill stagger-3 ${isFull ? "sent-ok" : "sent-warn"}`}
-        >
-          <span className="zalo-live-dot" aria-hidden="true" />
-          <Send size={13} strokeWidth={1.9} />
-          <span>
-            {isFull
-              ? "Đã báo tin nhận đủ về nhóm Zalo"
-              : "Đã báo tin nhận thiếu về nhóm Zalo để bổ sung ngay"}
-          </span>
-        </div>
-      );
-    } else if (webhookStatus === "failed") {
-      zaloPill = (
-        <div className="zalo-status-pill pending stagger-3">
-          <Clock size={13} strokeWidth={1.9} />
-          <span>Đã lưu xác nhận · Thông báo nhóm Zalo đang chờ gửi lại</span>
-        </div>
-      );
-    } else if (webhookStatus === "disabled") {
-      zaloPill = (
-        <div className="zalo-status-pill muted stagger-3">
-          <ShieldCheck size={13} strokeWidth={1.8} />
-          <span>Đã lưu xác nhận trên hệ thống (chưa cấu hình Webhook Zalo)</span>
-        </div>
-      );
-    }
-  }
+  const showZaloSent = justConfirmed && webhookStatus === "sent";
 
   return (
     <main className="confirm-shell" style={{ paddingBottom: 48 }}>
       <div className="confirm-container">
         <div className={`confirm-receipt-card ${isFull ? "is-full" : "is-partial"}`}>
-          <div className="celebration-stage" key={playKey}>
+          <div className="celebration-stage">
             <div
               className={`celebration-halo ${isFull ? "ok" : "warn"}`}
               aria-hidden="true"
@@ -393,31 +360,38 @@ export function ConfirmResultCelebration({
           </h1>
 
           <p className="celebration-sub stagger-2">
-            {isFull ? (
-              justConfirmed ? (
+            {justConfirmed ? (
+              isFull ? (
                 <>
-                  Hồ sơ <span className="mono">{code}</span> đã được ghi nhận nhận đủ
-                  {countText}. Cảm ơn <strong>{confirmedByName}</strong> rất nhiều vì đã phản hồi nhanh chóng!
+                  Hồ sơ <span className="mono">{code}</span> đã ghi nhận nhận đủ
+                  {countText}.
                 </>
               ) : (
                 <>
-                  Cảm ơn bạn! Mã QR của hồ sơ <span className="mono">{code}</span> đã hoàn tất xác nhận trước đó và đã được khóa bảo mật.
+                  Hồ sơ <span className="mono">{code}</span>
+                  {countText} đã ghi nhận phần thiếu để gửi bổ sung sớm nhất.
                 </>
               )
-            ) : justConfirmed ? (
-              <>
-                Cảm ơn <strong>{confirmedByName}</strong> đã kiểm đếm giúp hồ sơ{" "}
-                <span className="mono">{code}</span>
-                {countText}. Ghi chú phần thiếu đã được chuyển ngay để đối chiếu và gửi bổ sung sớm nhất!
-              </>
             ) : (
               <>
-                Cảm ơn bạn! Phản hồi thiếu hồ sơ <span className="mono">{code}</span> đã được ghi nhận và khóa mã QR bảo mật.
+                Hồ sơ <span className="mono">{code}</span> đã hoàn tất xác nhận trước đó.
               </>
             )}
           </p>
 
-          {zaloPill}
+          {showZaloSent && (
+            <div
+              className={`zalo-status-pill stagger-3 ${isFull ? "sent-ok" : "sent-warn"}`}
+            >
+              <span className="zalo-live-dot" aria-hidden="true" />
+              <Send size={13} strokeWidth={1.9} />
+              <span>
+                {isFull
+                  ? "Đã báo về nhóm Zalo"
+                  : "Đã báo nhóm Zalo để bổ sung ngay"}
+              </span>
+            </div>
+          )}
 
           <div className="receipt-meta-box stagger-4">
             <div className="receipt-meta-row">
@@ -434,29 +408,8 @@ export function ConfirmResultCelebration({
               <span className="muted">Thời gian</span>
               <span>{formatDateTimeVN(confirmedAt)}</span>
             </div>
-            <div className="receipt-meta-row">
-              <span className="muted">Phương thức</span>
-              <span>
-                {confirmMethod === "qr" ? "Quét mã QR" : "Xác nhận thủ công"}
-              </span>
-            </div>
           </div>
-
-          {justConfirmed && (
-            <button
-              type="button"
-              className="celebration-replay-btn stagger-4"
-              onClick={() => setPlayKey((k) => k + 1)}
-            >
-              <RotateCcw size={13} />
-              <span>Xem lại hiệu ứng</span>
-            </button>
-          )}
         </div>
-
-        <p className="field-hint" style={{ textAlign: "center" }}>
-          EMS Tracker · Toàn bộ danh mục và ảnh tài liệu đã được ẩn sau khi xác nhận.
-        </p>
       </div>
     </main>
   );

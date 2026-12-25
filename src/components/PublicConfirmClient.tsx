@@ -18,6 +18,7 @@ import {
 } from "@/lib/format";
 import type { PublicConfirmResponse } from "@/lib/types";
 import { ConfirmResultCelebration } from "./ConfirmResultCelebration";
+import { DotsSpinner } from "./DotsSpinner";
 import { ThumbnailStrip } from "./ThumbnailStrip";
 
 const STORAGE_NAME_KEY = "ems_tracker_last_confirmer_name";
@@ -251,12 +252,8 @@ export function PublicConfirmClient({ token }: { token: string }) {
 
   if (loading) {
     return (
-      <main className="confirm-shell" style={{ paddingBottom: 48 }}>
-        <div className="confirm-container">
-          <div className="confirm-receipt">
-            <p className="muted">Đang tải thông tin bưu kiện…</p>
-          </div>
-        </div>
+      <main className="route-loading-full">
+        <DotsSpinner size="md" />
       </main>
     );
   }
@@ -436,7 +433,9 @@ export function PublicConfirmClient({ token }: { token: string }) {
               <h2 style={{ fontSize: "0.96rem", fontWeight: 500 }}>
                 Kiểm đếm ({checkedCount}/{totalCount})
               </h2>
-              <p className="field-hint">Chạm vào ảnh nhỏ để xem phóng to.</p>
+              {data.items.some((i) => i.attachments.length > 0) && (
+                <p className="field-hint">Chạm vào ảnh nhỏ để xem phóng to.</p>
+              )}
             </div>
             <button
               type="button"
@@ -489,10 +488,6 @@ export function PublicConfirmClient({ token }: { token: string }) {
             })}
           </div>
         </section>
-
-        <p className="field-hint" style={{ textAlign: "center", paddingTop: 2 }}>
-          Sau khi bấm Xác nhận, mã QR sẽ tự động hết hiệu lực để bảo mật.
-        </p>
       </div>
 
       {/* Always-accessible sticky bottom confirmation bar */}

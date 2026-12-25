@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Be_Vietnam_Pro, IBM_Plex_Mono } from "next/font/google";
+import { NavigationProgress } from "@/components/NavigationProgress";
 import { ToastProvider } from "@/components/ToastProvider";
 import "@/styles/tokens.css";
 import "@/styles/base.css";
@@ -37,6 +38,7 @@ export default function RootLayout({
       className={`${beVietnamPro.variable} ${ibmPlexMono.variable}`}
     >
       <body>
+        <NavigationProgress />
         <ToastProvider>{children}</ToastProvider>
       </body>
     </html>

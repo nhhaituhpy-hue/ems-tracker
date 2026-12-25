@@ -1,4 +1,3 @@
-import { AppShell } from "@/components/AppShell";
 import { TemplatesClient } from "@/components/TemplatesClient";
 import { getDb } from "@/lib/db";
 import { requirePageUser } from "@/lib/page-auth";
@@ -7,7 +6,7 @@ import type { ChecklistTemplateDTO } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 export default async function TemplatesPage() {
-  const user = await requirePageUser();
+  await requirePageUser();
   const db = getDb();
 
   const rows = db
@@ -39,9 +38,5 @@ export default async function TemplatesPage() {
     updatedAt: r.updated_at,
   }));
 
-  return (
-    <AppShell user={user}>
-      <TemplatesClient initialTemplates={templates} />
-    </AppShell>
-  );
+  return <TemplatesClient initialTemplates={templates} />;
 }

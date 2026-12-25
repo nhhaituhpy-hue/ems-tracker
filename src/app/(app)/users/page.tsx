@@ -1,4 +1,3 @@
-import { AppShell } from "@/components/AppShell";
 import { UsersClient } from "@/components/UsersClient";
 import { mapUserRow } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -27,9 +26,5 @@ export default async function UsersPage() {
     updated_at: string;
   }>;
 
-  return (
-    <AppShell user={user}>
-      <UsersClient initialUsers={rows.map(mapUserRow)} currentUserId={user.id} />
-    </AppShell>
-  );
+  return <UsersClient initialUsers={rows.map(mapUserRow)} currentUserId={user.id} />;
 }

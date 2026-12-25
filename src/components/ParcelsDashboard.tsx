@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -19,6 +19,7 @@ import {
 import { formatDateTimeVN, formatSenderDisplay } from "@/lib/format";
 import type { ParcelSummaryDTO } from "@/lib/types";
 import { BarcodeScannerModal } from "./BarcodeScannerModal";
+import { DotsSpinner } from "./DotsSpinner";
 import { StatusBadge } from "./StatusBadge";
 import { useToast } from "./ToastProvider";
 
@@ -87,7 +88,13 @@ export function ParcelsDashboard({
     [statusFilter, search, fromDate, toDate]
   );
 
+  const didMountRef = useRef(false);
+
   useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
     const t = window.setTimeout(() => {
       fetchParcels();
     }, 220);
@@ -271,7 +278,9 @@ export function ParcelsDashboard({
         </div>
 
         {loading && parcels.length === 0 ? (
-          <div className="empty-state">Đang tải danh sách bưu kiện…</div>
+          <div className="empty-state">
+            <DotsSpinner size="sm" />
+          </div>
         ) : parcels.length === 0 ? (
           <div className="empty-state">
             <Package size={30} strokeWidth={1.3} />

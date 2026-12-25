@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { formatDateTimeVN } from "@/lib/format";
 import type { LogbookResponse } from "@/lib/types";
+import { DotsSpinner } from "./DotsSpinner";
 import { StatusBadge } from "./StatusBadge";
 
 export function LogbookClient({
@@ -58,7 +59,13 @@ export function LogbookClient({
     }
   }, [dateField, selectedUnit, statusFilter, search, fromDate, toDate]);
 
+  const didMountRef = useRef(false);
+
   useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
     const t = window.setTimeout(() => {
       fetchLogbook();
     }, 180);
@@ -298,7 +305,9 @@ export function LogbookClient({
 
       {/* Daily grouped logbook entries */}
       {loading && data.days.length === 0 ? (
-        <section className="card empty-state">Đang tổng hợp sổ theo ngày…</section>
+        <section className="card empty-state">
+          <DotsSpinner size="sm" />
+        </section>
       ) : data.days.length === 0 ? (
         <section className="card empty-state">
           <BookOpen size={30} strokeWidth={1.3} />
