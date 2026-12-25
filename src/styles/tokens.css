@@ -1,0 +1,82 @@
+:root {
+  /* Surfaces */
+  --bg: #f8f8f6;
+  --bg-subtle: #f2f2ee;
+  --surface: #ffffff;
+  --surface-hover: #fcfcfa;
+  --surface-muted: #f5f5f2;
+
+  /* Hairline Borders */
+  --border: #e8e8e3;
+  --border-strong: #d5d5ce;
+  --border-focus: #0f766e;
+
+  /* Ink */
+  --text: #18181b;
+  --text-secondary: #585854;
+  --text-muted: #84847e;
+  --text-inverse: #ffffff;
+
+  /* Accents */
+  --accent: #0f766e;
+  --accent-hover: #0d625c;
+  --accent-soft: #eef7f6;
+  --primary: #18181b;
+  --primary-hover: #2c2c31;
+
+  /* Status Palette (restrained, editorial) */
+  --st-draft-bg: #f3f3ef;
+  --st-draft-fg: #52524e;
+  --st-draft-border: #e4e4de;
+
+  --st-transit-bg: #fef9ed;
+  --st-transit-fg: #92560a;
+  --st-transit-border: #f3e2b7;
+
+  --st-confirmed-bg: #eef9f4;
+  --st-confirmed-fg: #0b6647;
+  --st-confirmed-border: #c6e9da;
+
+  --st-partial-bg: #fff2f4;
+  --st-partial-fg: #a11b3a;
+  --st-partial-border: #f4cbd4;
+
+  --st-overdue-bg: #fff3ee;
+  --st-overdue-fg: #a83c14;
+  --st-overdue-border: #f5d0c0;
+
+  --st-cancelled-bg: #f4f4f2;
+  --st-cancelled-fg: #767670;
+  --st-cancelled-border: #e2e2dc;
+
+  /* Danger */
+  --danger: #b4233f;
+  --danger-hover: #971c34;
+  --danger-soft: #fff2f4;
+
+  /* Typography */
+  --font-sans: var(--font-be-vietnam-pro), "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Radii */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgba(24, 24, 27, 0.03);
+  --shadow-sm: 0 2px 8px rgba(24, 24, 27, 0.04), 0 1px 2px rgba(24, 24, 27, 0.02);
+  --shadow-md: 0 10px 30px rgba(24, 24, 27, 0.08), 0 2px 6px rgba(24, 24, 27, 0.03);
+  --shadow-lg: 0 24px 60px rgba(24, 24, 27, 0.16);
+
+  /* Layout */
+  --container-max: 1180px;
+  --header-height: 60px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+}

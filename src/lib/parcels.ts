@@ -1,0 +1,506 @@
+import crypto from "crypto";
+import QRCode from "qrcode";
+import { getDb } from "./db";
+import { getSettings, resolveAppBaseUrl } from "./settings";
+import type {
+  AttachmentDTO,
+  AttachmentKind,
+  ConfirmMethod,
+  ParcelDetailDTO,
+  ParcelEventDTO,
+  ParcelItemDTO,
+  ParcelStatus,
+  ParcelSummaryDTO,
+} from "./types";
+
+function getCurrentYearVN(): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+  }).formatToParts(new Date());
+  const yr = parts.find((p) => p.type === "year")?.value;
+  return yr ? Number.parseInt(yr, 10) : new Date().getFullYear();
+}
+
+export function generateConfirmToken(): string {
+  return crypto.randomBytes(32).toString("base64url");
+}
+
+export function generateParcelCode(): string {
+  const db = getDb();
+  const year = getCurrentYearVN();
+  const prefix = `EMS-${year}-`;
+  const row = db
+    .prepare(
+      `SELECT code FROM parcels
+       WHERE code LIKE ?
+       ORDER BY code DESC
+       LIMIT 1`
+    )
+    .get(`${prefix}%`) as { code: string } | undefined;
+
+  let nextNum = 1;
+  if (row?.code) {
+    const suffix = row.code.slice(prefix.length);
+    const parsed = Number.parseInt(suffix, 10);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      nextNum = parsed + 1;
+    }
+  }
+  return `${prefix}${String(nextNum).padStart(4, "0")}`;
+}
+
+export function buildTrackingUrl(
+  trackingNumber: string,
+  carrier = "EMS"
+): string | null {
+  const code = trackingNumber.trim();
+  if (!code) return null;
+  const normalizedCarrier = carrier.trim().toUpperCase();
+  if (normalizedCarrier.includes("VIETTEL")) {
+    return `https://viettelpost.com.vn/tra-cuu-hanh-trinh-don/?id=${encodeURIComponent(code)}`;
+  }
+  if (normalizedCarrier.includes("GHTK")) {
+    return `https://i.ghtk.vn/${encodeURIComponent(code)}`;
+  }
+  return `https://ems.com.vn/tra-cuu/tra-cuu-buu-gui?code=${encodeURIComponent(code)}`;
+}
+
+/**
+ * Counts elapsed days between sentAt and now.
+ * When businessDaysOnly is true, counts Mon–Fri intervals in Asia/Ho_Chi_Minh timezone.
+ */
+export function computeElapsedDays(
+  sentAt: string | null | undefined,
+  businessDaysOnly: boolean,
+  now: Date = new Date()
+): number {
+  if (!sentAt) return 0;
+  const start = new Date(sentAt);
+  if (Number.isNaN(start.getTime())) return 0;
+  if (now.getTime() <= start.getTime()) return 0;
+
+  if (!businessDaysOnly) {
+    return Math.floor((now.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
+  }
+
+  // Convert both dates to VN calendar day numbers
+  const fmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const startParts = fmt.format(start).split("-").map(Number);
+  const endParts = fmt.format(now).split("-").map(Number);
+  const cursor = new Date(
+    Date.UTC(startParts[0], startParts[1] - 1, startParts[2])
+  );
+  const endDay = new Date(
+    Date.UTC(endParts[0], endParts[1] - 1, endParts[2])
+  );
+
+  let days = 0;
+  while (cursor.getTime() < endDay.getTime()) {
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    const dow = cursor.getUTCDay();
+    if (dow !== 0 && dow !== 6) {
+      days += 1;
+    }
+  }
+  return days;
+}
+
+export function isParcelOverdue(
+  parcel: { status: ParcelStatus; sent_at: string | null; overdue_days: number },
+  businessDaysOnly: boolean,
+  now: Date = new Date()
+): { isOverdue: boolean; elapsedDays: number } {
+  if (parcel.status !== "in_transit" || !parcel.sent_at) {
+    return { isOverdue: false, elapsedDays: 0 };
+  }
+  const elapsedDays = computeElapsedDays(parcel.sent_at, businessDaysOnly, now);
+  return {
+    isOverdue: elapsedDays >= parcel.overdue_days,
+    elapsedDays,
+  };
+}
+
+export function logParcelEvent(
+  parcelId: string,
+  eventType: string,
+  actorName: string,
+  summary: string,
+  meta?: Record<string, unknown>
+): void {
+  const db = getDb();
+  db.prepare(
+    `INSERT INTO parcel_events (id, parcel_id, event_type, actor_name, summary, meta_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    crypto.randomUUID(),
+    parcelId,
+    eventType,
+    actorName,
+    summary,
+    meta ? JSON.stringify(meta) : null,
+    new Date().toISOString()
+  );
+}
+
+interface RawParcelRow {
+  id: string;
+  code: string;
+  title: string;
+  sender_name: string;
+  sender_phone: string;
+  sender_address: string;
+  recipient_dept: string;
+  recipient_contact: string;
+  recipient_phone: string;
+  recipient_address: string;
+  notes: string;
+  status: ParcelStatus;
+  tracking_number: string;
+  carrier: string;
+  shipping_fee: number | null;
+  sent_at: string | null;
+  overdue_days: number;
+  overdue_notified_at: string | null;
+  confirm_token: string;
+  token_revoked_at: string | null;
+  confirmed_at: string | null;
+  confirmed_by_name: string;
+  confirmed_by_dept: string;
+  confirm_method: ConfirmMethod | null;
+  confirm_note: string;
+  confirm_ip: string;
+  confirm_user_agent: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  item_count?: number;
+  checked_count?: number;
+  created_by_name?: string;
+}
+
+interface RawAttachmentRow {
+  id: string;
+  parcel_id: string;
+  parcel_item_id: string | null;
+  kind: AttachmentKind;
+  storage_filename: string;
+  original_filename: string;
+  mime_type: string;
+  size_bytes: number;
+  created_at: string;
+}
+
+interface RawItemRow {
+  id: string;
+  parcel_id: string;
+  sort_order: number;
+  title: string;
+  quantity: number;
+  note: string;
+  is_checked: number;
+  checked_note: string;
+}
+
+interface RawEventRow {
+  id: string;
+  parcel_id: string;
+  event_type: string;
+  actor_name: string;
+  summary: string;
+  meta_json: string | null;
+  created_at: string;
+}
+
+function mapAttachment(row: RawAttachmentRow): AttachmentDTO {
+  return {
+    id: row.id,
+    parcelId: row.parcel_id,
+    parcelItemId: row.parcel_item_id,
+    kind: row.kind,
+    originalFilename: row.original_filename,
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+    createdAt: row.created_at,
+    url: `/api/attachments/${row.id}`,
+  };
+}
+
+export async function generateQrSvg(url: string): Promise<string> {
+  return QRCode.toString(url, {
+    type: "svg",
+    margin: 1,
+    errorCorrectionLevel: "M",
+    color: {
+      dark: "#18181b",
+      light: "#ffffff",
+    },
+  });
+}
+
+export function listParcels(filters: {
+  status?: string;
+  q?: string;
+  from?: string;
+  to?: string;
+  overdueOnly?: boolean;
+}): {
+  parcels: ParcelSummaryDTO[];
+  counts: {
+    all: number;
+    draft: number;
+    in_transit: number;
+    overdue: number;
+    confirmed: number;
+    partial: number;
+    cancelled: number;
+  };
+} {
+  const db = getDb();
+  const settings = getSettings();
+
+  const rows = db
+    .prepare(
+      `SELECT p.*,
+              (SELECT COUNT(*) FROM parcel_items pi WHERE pi.parcel_id = p.id) AS item_count,
+              (SELECT COUNT(*) FROM parcel_items pi WHERE pi.parcel_id = p.id AND pi.is_checked = 1) AS checked_count
+       FROM parcels p
+       ORDER BY p.created_at DESC`
+    )
+    .all() as RawParcelRow[];
+
+  const allSummaries: ParcelSummaryDTO[] = rows.map((row) => {
+    const overdue = isParcelOverdue(row, settings.overdueBusinessDaysOnly);
+    return {
+      id: row.id,
+      code: row.code,
+      title: row.title,
+      senderName: row.sender_name,
+      recipientDept: row.recipient_dept,
+      recipientContact: row.recipient_contact,
+      status: row.status,
+      trackingNumber: row.tracking_number,
+      carrier: row.carrier,
+      shippingFee: row.shipping_fee,
+      sentAt: row.sent_at,
+      overdueDays: row.overdue_days,
+      isOverdue: overdue.isOverdue,
+      elapsedDays: overdue.elapsedDays,
+      itemCount: Number(row.item_count ?? 0),
+      checkedCount: Number(row.checked_count ?? 0),
+      confirmedAt: row.confirmed_at,
+      confirmedByName: row.confirmed_by_name,
+      confirmedByDept: row.confirmed_by_dept,
+      confirmMethod: row.confirm_method,
+      trackingUrl: buildTrackingUrl(row.tracking_number, row.carrier),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  });
+
+  const counts = {
+    all: allSummaries.length,
+    draft: 0,
+    in_transit: 0,
+    overdue: 0,
+    confirmed: 0,
+    partial: 0,
+    cancelled: 0,
+  };
+  for (const p of allSummaries) {
+    counts[p.status] += 1;
+    if (p.isOverdue) counts.overdue += 1;
+  }
+
+  const qLower = filters.q?.trim().toLowerCase() || "";
+  const fromMs = filters.from ? Date.parse(filters.from) : NaN;
+  const toMs = filters.to
+    ? Date.parse(
+        filters.to.length === 10 ? `${filters.to}T23:59:59.999+07:00` : filters.to
+      )
+    : NaN;
+
+  const filtered = allSummaries.filter((p) => {
+    if (filters.overdueOnly && !p.isOverdue) return false;
+    if (filters.status && filters.status !== "all") {
+      if (filters.status === "overdue") {
+        if (!p.isOverdue) return false;
+      } else if (p.status !== filters.status) {
+        return false;
+      }
+    }
+    if (qLower) {
+      const hay = [
+        p.code,
+        p.title,
+        p.trackingNumber,
+        p.senderName,
+        p.recipientDept,
+        p.recipientContact,
+        p.confirmedByName,
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(qLower)) return false;
+    }
+    if (!Number.isNaN(fromMs)) {
+      if (Date.parse(p.createdAt) < fromMs) return false;
+    }
+    if (!Number.isNaN(toMs)) {
+      if (Date.parse(p.createdAt) > toMs) return false;
+    }
+    return true;
+  });
+
+  return { parcels: filtered, counts };
+}
+
+export async function getParcelDetail(
+  id: string,
+  requestUrl?: string
+): Promise<ParcelDetailDTO | null> {
+  const db = getDb();
+  const settings = getSettings();
+
+  const row = db
+    .prepare(
+      `SELECT p.*, u.display_name AS created_by_name
+       FROM parcels p
+       LEFT JOIN users u ON u.id = p.created_by
+       WHERE p.id = ?`
+    )
+    .get(id) as RawParcelRow | undefined;
+
+  if (!row) return null;
+
+  const itemRows = db
+    .prepare(
+      `SELECT * FROM parcel_items
+       WHERE parcel_id = ?
+       ORDER BY sort_order ASC, rowid ASC`
+    )
+    .all(id) as RawItemRow[];
+
+  const attRows = db
+    .prepare(
+      `SELECT * FROM attachments
+       WHERE parcel_id = ?
+       ORDER BY created_at ASC`
+    )
+    .all(id) as RawAttachmentRow[];
+
+  const eventRows = db
+    .prepare(
+      `SELECT * FROM parcel_events
+       WHERE parcel_id = ?
+       ORDER BY created_at DESC`
+    )
+    .all(id) as RawEventRow[];
+
+  const attachments = attRows.map(mapAttachment);
+  const itemAttMap = new Map<string, AttachmentDTO[]>();
+  const overviewAttachments: AttachmentDTO[] = [];
+  const receiptAttachments: AttachmentDTO[] = [];
+  const proofAttachments: AttachmentDTO[] = [];
+
+  for (const att of attachments) {
+    if (att.kind === "item_reference" && att.parcelItemId) {
+      const list = itemAttMap.get(att.parcelItemId) || [];
+      list.push(att);
+      itemAttMap.set(att.parcelItemId, list);
+    } else if (att.kind === "parcel_overview") {
+      overviewAttachments.push(att);
+    } else if (att.kind === "shipping_receipt") {
+      receiptAttachments.push(att);
+    } else if (att.kind === "confirm_proof") {
+      proofAttachments.push(att);
+    }
+  }
+
+  const items: ParcelItemDTO[] = itemRows.map((it) => ({
+    id: it.id,
+    parcelId: it.parcel_id,
+    sortOrder: it.sort_order,
+    title: it.title,
+    quantity: it.quantity,
+    note: it.note,
+    isChecked: it.is_checked === 1,
+    checkedNote: it.checked_note,
+    attachments: itemAttMap.get(it.id) || [],
+  }));
+
+  const events: ParcelEventDTO[] = eventRows.map((ev) => {
+    let meta: Record<string, unknown> | null = null;
+    if (ev.meta_json) {
+      try {
+        meta = JSON.parse(ev.meta_json);
+      } catch {
+        meta = null;
+      }
+    }
+    return {
+      id: ev.id,
+      parcelId: ev.parcel_id,
+      eventType: ev.event_type,
+      actorName: ev.actor_name,
+      summary: ev.summary,
+      meta,
+      createdAt: ev.created_at,
+    };
+  });
+
+  const overdue = isParcelOverdue(row, settings.overdueBusinessDaysOnly);
+  const baseUrl = resolveAppBaseUrl(requestUrl);
+  const confirmUrl = `${baseUrl}/c/${row.confirm_token}`;
+  const qrSvg = await generateQrSvg(confirmUrl);
+
+  return {
+    id: row.id,
+    code: row.code,
+    title: row.title,
+    senderName: row.sender_name,
+    senderPhone: row.sender_phone,
+    senderAddress: row.sender_address,
+    recipientDept: row.recipient_dept,
+    recipientContact: row.recipient_contact,
+    recipientPhone: row.recipient_phone,
+    recipientAddress: row.recipient_address,
+    notes: row.notes,
+    status: row.status,
+    trackingNumber: row.tracking_number,
+    carrier: row.carrier,
+    shippingFee: row.shipping_fee,
+    sentAt: row.sent_at,
+    overdueDays: row.overdue_days,
+    overdueNotifiedAt: row.overdue_notified_at,
+    isOverdue: overdue.isOverdue,
+    elapsedDays: overdue.elapsedDays,
+    itemCount: items.length,
+    checkedCount: items.filter((i) => i.isChecked).length,
+    confirmToken: row.confirm_token,
+    confirmUrl,
+    qrSvg,
+    tokenRevokedAt: row.token_revoked_at,
+    confirmedAt: row.confirmed_at,
+    confirmedByName: row.confirmed_by_name,
+    confirmedByDept: row.confirmed_by_dept,
+    confirmMethod: row.confirm_method,
+    confirmNote: row.confirm_note,
+    confirmIp: row.confirm_ip,
+    trackingUrl: buildTrackingUrl(row.tracking_number, row.carrier),
+    createdBy: row.created_by,
+    createdByName: row.created_by_name || "",
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    items,
+    overviewAttachments,
+    receiptAttachments,
+    proofAttachments,
+    events,
+  };
+}
