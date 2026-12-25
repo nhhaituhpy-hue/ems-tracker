@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { canAccessParcel, requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { saveUploadBuffer } from "@/lib/storage";
 import type { AttachmentDTO, AttachmentKind } from "@/lib/types";
@@ -24,11 +24,19 @@ export async function POST(
   const { id } = await context.params;
   const db = getDb();
   const parcel = db
-    .prepare("SELECT id FROM parcels WHERE id = ?")
-    .get(id) as { id: string } | undefined;
+    .prepare("SELECT id, created_by, sender_unit FROM parcels WHERE id = ?")
+    .get(id) as
+    | { id: string; created_by: string | null; sender_unit: string }
+    | undefined;
 
   if (!parcel) {
     return NextResponse.json({ error: "Không tìm thấy bưu kiện" }, { status: 404 });
+  }
+  if (!canAccessParcel(auth.user, parcel)) {
+    return NextResponse.json(
+      { error: "Bạn không có quyền tải ảnh lên bưu kiện này." },
+      { status: 403 }
+    );
   }
 
   let formData: FormData;

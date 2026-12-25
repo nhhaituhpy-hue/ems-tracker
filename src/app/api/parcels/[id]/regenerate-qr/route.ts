@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { canAccessParcel, requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import {
   generateConfirmToken,
@@ -19,11 +19,19 @@ export async function POST(
   const { id } = await context.params;
   const db = getDb();
   const row = db
-    .prepare("SELECT id, status FROM parcels WHERE id = ?")
-    .get(id) as { id: string; status: string } | undefined;
+    .prepare("SELECT id, status, created_by, sender_unit FROM parcels WHERE id = ?")
+    .get(id) as
+    | { id: string; status: string; created_by: string | null; sender_unit: string }
+    | undefined;
 
   if (!row) {
     return NextResponse.json({ error: "Không tìm thấy bưu kiện" }, { status: 404 });
+  }
+  if (!canAccessParcel(auth.user, row)) {
+    return NextResponse.json(
+      { error: "Bạn không có quyền truy cập bưu kiện này." },
+      { status: 403 }
+    );
   }
   if (row.status !== "draft" && row.status !== "in_transit") {
     return NextResponse.json(

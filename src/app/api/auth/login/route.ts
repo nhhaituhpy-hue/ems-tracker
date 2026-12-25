@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT id, username, display_name, email, password_hash, role, is_active, created_at, updated_at
+      `SELECT id, username, display_name, unit, email, password_hash, role, is_active, created_at, updated_at
        FROM users
        WHERE username = ?`
     )
@@ -60,6 +60,7 @@ export async function POST(req: NextRequest) {
         id: string;
         username: string;
         display_name: string;
+        unit: string;
         email: string;
         password_hash: string;
         role: UserRole;

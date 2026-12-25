@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { AppShell } from "@/components/AppShell";
 import { ParcelDetailView } from "@/components/ParcelDetailView";
+import { canAccessParcel } from "@/lib/auth";
 import { requirePageUser } from "@/lib/page-auth";
 import { getParcelDetail } from "@/lib/parcels";
 
@@ -20,7 +21,7 @@ export default async function ParcelDetailPage({
   const proto = h.get("x-forwarded-proto") || "http";
   const parcel = await getParcelDetail(id, `${proto}://${host}`);
 
-  if (!parcel) {
+  if (!parcel || !canAccessParcel(user, parcel)) {
     notFound();
   }
 

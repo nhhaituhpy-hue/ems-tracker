@@ -24,9 +24,15 @@ export async function GET(req: NextRequest) {
   const q = searchParams.get("q") || "";
   const from = searchParams.get("from") || "";
   const to = searchParams.get("to") || "";
+  const unit = searchParams.get("unit") || "all";
+  const dateField =
+    searchParams.get("dateField") === "confirmed" ? "confirmed" : "activity";
   const overdueOnly = searchParams.get("overdueOnly") === "true";
 
-  const { parcels } = listParcels({ status, q, from, to, overdueOnly });
+  const { parcels } = listParcels(
+    { status, q, from, to, overdueOnly, unit, dateField },
+    auth.user
+  );
   const dateStamp = new Date().toISOString().slice(0, 10);
 
   const headers = [

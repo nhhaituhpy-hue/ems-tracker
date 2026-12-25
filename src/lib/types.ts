@@ -1,4 +1,4 @@
-export type UserRole = "admin" | "staff";
+export type UserRole = "admin" | "office" | "staff";
 
 export type ParcelStatus =
   | "draft"
@@ -28,6 +28,7 @@ export interface PublicUser {
   id: string;
   username: string;
   displayName: string;
+  unit: string;
   email: string;
   role: UserRole;
   isActive: boolean;
@@ -116,6 +117,66 @@ export interface ParcelDetailDTO extends ParcelSummaryDTO {
   receiptAttachments: AttachmentDTO[];
   proofAttachments: AttachmentDTO[];
   events: ParcelEventDTO[];
+}
+
+export interface LogbookParcelItem {
+  title: string;
+  quantity: number;
+  isChecked: boolean;
+}
+
+export interface LogbookParcelRow extends ParcelSummaryDTO {
+  items: LogbookParcelItem[];
+  groupDateKey: string;
+  groupTimestamp: string;
+}
+
+export interface LogbookUnitGroup {
+  unitName: string;
+  parcelCount: number;
+  confirmedCount: number;
+  partialCount: number;
+  pendingCount: number;
+  parcels: LogbookParcelRow[];
+}
+
+export interface LogbookDayGroup {
+  dateKey: string;
+  dateLabel: string;
+  weekdayLabel: string;
+  totalParcels: number;
+  unitCount: number;
+  confirmedCount: number;
+  partialCount: number;
+  pendingCount: number;
+  units: LogbookUnitGroup[];
+}
+
+export interface LogbookUnitBreakdown {
+  unitName: string;
+  total: number;
+  confirmed: number;
+  partial: number;
+  pending: number;
+}
+
+export interface LogbookResponse {
+  scope: "all" | "unit";
+  scopeLabel: string;
+  dateField: "activity" | "confirmed";
+  summary: {
+    totalParcels: number;
+    totalDays: number;
+    totalUnits: number;
+    confirmedCount: number;
+    partialCount: number;
+    inTransitCount: number;
+    overdueCount: number;
+    draftCount: number;
+  };
+  availableUnits: string[];
+  unitBreakdown: LogbookUnitBreakdown[];
+  days: LogbookDayGroup[];
 }
 
 export interface ChecklistTemplateItem {

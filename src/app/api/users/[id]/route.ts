@@ -15,6 +15,7 @@ export async function PATCH(
   const { id } = await context.params;
   let body: {
     displayName?: string;
+    unit?: string;
     email?: string;
     role?: UserRole;
     isActive?: boolean;
@@ -29,7 +30,7 @@ export async function PATCH(
   const db = getDb();
   const current = db
     .prepare(
-      `SELECT id, username, display_name, email, role, is_active, created_at, updated_at
+      `SELECT id, username, display_name, unit, email, role, is_active, created_at, updated_at
        FROM users WHERE id = ?`
     )
     .get(id) as
@@ -37,6 +38,7 @@ export async function PATCH(
         id: string;
         username: string;
         display_name: string;
+        unit: string;
         email: string;
         role: UserRole;
         is_active: number;
@@ -50,7 +52,9 @@ export async function PATCH(
   }
 
   const nextRole: UserRole =
-    body.role === "admin" || body.role === "staff" ? body.role : current.role;
+    body.role === "admin" || body.role === "office" || body.role === "staff"
+      ? body.role
+      : current.role;
   const nextActive =
     typeof body.isActive === "boolean" ? (body.isActive ? 1 : 0) : current.is_active;
 
@@ -76,15 +80,17 @@ export async function PATCH(
     typeof body.displayName === "string" && body.displayName.trim().length >= 2
       ? body.displayName.trim()
       : current.display_name;
+  const nextUnit =
+    typeof body.unit === "string" ? body.unit.trim() : current.unit;
   const nextEmail =
     typeof body.email === "string" ? body.email.trim() : current.email;
   const now = new Date().toISOString();
 
   db.prepare(
     `UPDATE users
-     SET display_name = ?, email = ?, role = ?, is_active = ?, updated_at = ?
+     SET display_name = ?, unit = ?, email = ?, role = ?, is_active = ?, updated_at = ?
      WHERE id = ?`
-  ).run(nextDisplayName, nextEmail, nextRole, nextActive, now, id);
+  ).run(nextDisplayName, nextUnit, nextEmail, nextRole, nextActive, now, id);
 
   if (typeof body.newPassword === "string" && body.newPassword.length > 0) {
     if (body.newPassword.length < 8) {
@@ -109,6 +115,7 @@ export async function PATCH(
       id: current.id,
       username: current.username,
       display_name: nextDisplayName,
+      unit: nextUnit,
       email: nextEmail,
       role: nextRole,
       is_active: nextActive,

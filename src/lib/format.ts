@@ -1,4 +1,10 @@
-import type { ParcelStatus } from "./types";
+import type { ParcelStatus, UserRole } from "./types";
+
+export const ROLE_LABELS: Record<UserRole, string> = {
+  admin: "Quản trị viên",
+  office: "Đội Tổng hợp",
+  staff: "Nhân viên (Đài)",
+};
 
 export const STATUS_LABELS: Record<ParcelStatus | "overdue", string> = {
   draft: "Chờ gửi",

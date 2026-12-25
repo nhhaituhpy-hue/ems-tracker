@@ -38,10 +38,12 @@ export function ParcelForm({
   defaults,
   templates,
   defaultSenderName,
+  defaultSenderUnit = "",
 }: {
   defaults: ParcelDefaultsDTO;
   templates: ChecklistTemplateDTO[];
   defaultSenderName: string;
+  defaultSenderUnit?: string;
 }) {
   const router = useRouter();
   const { showToast } = useToast();
@@ -54,7 +56,9 @@ export function ParcelForm({
   const [senderName, setSenderName] = useState(
     defaults.defaultSenderName || defaultSenderName
   );
-  const [senderUnit, setSenderUnit] = useState(defaults.defaultSenderUnit || "");
+  const [senderUnit, setSenderUnit] = useState(
+    defaultSenderUnit || defaults.defaultSenderUnit || ""
+  );
   const [senderPhone, setSenderPhone] = useState(defaults.defaultSenderPhone);
   const [senderAddress, setSenderAddress] = useState(defaults.defaultSenderAddress);
   const [recipientDept, setRecipientDept] = useState(

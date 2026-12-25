@@ -47,6 +47,7 @@ export default async function NewParcelPage() {
         defaults={defaults}
         templates={templates}
         defaultSenderName={user.displayName}
+        defaultSenderUnit={user.unit}
       />
     </AppShell>
   );

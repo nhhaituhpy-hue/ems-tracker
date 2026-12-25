@@ -8,6 +8,7 @@ export function SetupClient({ setupSecretRequired }: { setupSecretRequired: bool
   const router = useRouter();
   const [username, setUsername] = useState("admin");
   const [displayName, setDisplayName] = useState("");
+  const [unit, setUnit] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -30,6 +31,7 @@ export function SetupClient({ setupSecretRequired }: { setupSecretRequired: bool
         body: JSON.stringify({
           username,
           displayName,
+          unit: unit.trim(),
           email,
           password,
           setupSecret: setupSecretRequired ? setupSecret : undefined,
@@ -119,6 +121,20 @@ export function SetupClient({ setupSecretRequired }: { setupSecretRequired: bool
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Nguyễn Văn A"
+            />
+          </div>
+
+          <div className="field">
+            <label className="field-label" htmlFor="setup-unit">
+              Đơn vị / Đài (không bắt buộc)
+            </label>
+            <input
+              id="setup-unit"
+              type="text"
+              className="input"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              placeholder="VD: Đài Tuy Hòa"
             />
           </div>
 

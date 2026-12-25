@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { PrintSlipView } from "@/components/PrintSlipView";
+import { canAccessParcel } from "@/lib/auth";
 import { requirePageUser } from "@/lib/page-auth";
 import { getParcelDetail } from "@/lib/parcels";
 
@@ -11,7 +12,7 @@ export default async function PrintParcelPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requirePageUser();
+  const user = await requirePageUser();
   const { id } = await params;
 
   const h = await headers();
@@ -19,7 +20,7 @@ export default async function PrintParcelPage({
   const proto = h.get("x-forwarded-proto") || "http";
   const parcel = await getParcelDetail(id, `${proto}://${host}`);
 
-  if (!parcel) {
+  if (!parcel || !canAccessParcel(user, parcel)) {
     notFound();
   }
 

@@ -1,16 +1,24 @@
 import crypto from "crypto";
 import QRCode from "qrcode";
+import { canAccessParcel, canViewAllParcels } from "./auth";
 import { getDb } from "./db";
 import { getSettings, resolveAppBaseUrl } from "./settings";
 import type {
   AttachmentDTO,
   AttachmentKind,
   ConfirmMethod,
+  LogbookDayGroup,
+  LogbookParcelItem,
+  LogbookParcelRow,
+  LogbookResponse,
+  LogbookUnitBreakdown,
+  LogbookUnitGroup,
   ParcelDetailDTO,
   ParcelEventDTO,
   ParcelItemDTO,
   ParcelStatus,
   ParcelSummaryDTO,
+  PublicUser,
 } from "./types";
 
 function getCurrentYearVN(): number {
@@ -244,13 +252,53 @@ export async function generateQrSvg(url: string): Promise<string> {
   });
 }
 
-export function listParcels(filters: {
-  status?: string;
-  q?: string;
-  from?: string;
-  to?: string;
-  overdueOnly?: boolean;
-}): {
+const UNSPECIFIED_UNIT = "Chưa gắn đơn vị";
+
+function toDateKeyVN(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
+function formatDayLabels(dateKey: string): {
+  dateLabel: string;
+  weekdayLabel: string;
+} {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  if (!y || !m || !d) return { dateLabel: dateKey, weekdayLabel: "" };
+  const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const weekdayLabel = new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    weekday: "long",
+  }).format(dateObj);
+  return {
+    dateLabel: `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`,
+    weekdayLabel,
+  };
+}
+
+function normalizeUnit(unit: string | null | undefined): string {
+  const trimmed = (unit || "").trim();
+  return trimmed || UNSPECIFIED_UNIT;
+}
+
+export function listParcels(
+  filters: {
+    status?: string;
+    q?: string;
+    from?: string;
+    to?: string;
+    overdueOnly?: boolean;
+    unit?: string;
+    dateField?: "activity" | "confirmed";
+  },
+  viewer?: PublicUser
+): {
   parcels: ParcelSummaryDTO[];
   counts: {
     all: number;
@@ -265,7 +313,7 @@ export function listParcels(filters: {
   const db = getDb();
   const settings = getSettings();
 
-  const rows = db
+  const rawRows = db
     .prepare(
       `SELECT p.*,
               (SELECT COUNT(*) FROM parcel_items pi WHERE pi.parcel_id = p.id) AS item_count,
@@ -274,6 +322,11 @@ export function listParcels(filters: {
        ORDER BY p.created_at DESC`
     )
     .all() as RawParcelRow[];
+
+  const rows =
+    viewer && !canViewAllParcels(viewer)
+      ? rawRows.filter((row) => canAccessParcel(viewer, row))
+      : rawRows;
 
   const allSummaries: ParcelSummaryDTO[] = rows.map((row) => {
     const overdue = isParcelOverdue(row, settings.overdueBusinessDaysOnly);
@@ -320,10 +373,20 @@ export function listParcels(filters: {
   }
 
   const qLower = filters.q?.trim().toLowerCase() || "";
-  const fromMs = filters.from ? Date.parse(filters.from) : NaN;
+  const unitFilter = (filters.unit || "").trim();
+  const dateField = filters.dateField === "confirmed" ? "confirmed" : "activity";
+  const fromMs = filters.from
+    ? Date.parse(
+        filters.from.length === 10
+          ? `${filters.from}T00:00:00.000+07:00`
+          : filters.from
+      )
+    : NaN;
   const toMs = filters.to
     ? Date.parse(
-        filters.to.length === 10 ? `${filters.to}T23:59:59.999+07:00` : filters.to
+        filters.to.length === 10
+          ? `${filters.to}T23:59:59.999+07:00`
+          : filters.to
       )
     : NaN;
 
@@ -333,6 +396,11 @@ export function listParcels(filters: {
       if (filters.status === "overdue") {
         if (!p.isOverdue) return false;
       } else if (p.status !== filters.status) {
+        return false;
+      }
+    }
+    if (unitFilter && unitFilter !== "all") {
+      if (normalizeUnit(p.senderUnit).toLowerCase() !== unitFilter.toLowerCase()) {
         return false;
       }
     }
@@ -351,16 +419,209 @@ export function listParcels(filters: {
         .toLowerCase();
       if (!hay.includes(qLower)) return false;
     }
-    if (!Number.isNaN(fromMs)) {
-      if (Date.parse(p.createdAt) < fromMs) return false;
-    }
-    if (!Number.isNaN(toMs)) {
-      if (Date.parse(p.createdAt) > toMs) return false;
+
+    if (dateField === "confirmed") {
+      if (!p.confirmedAt) return false;
+      const targetMs = Date.parse(p.confirmedAt);
+      if (!Number.isNaN(fromMs) && targetMs < fromMs) return false;
+      if (!Number.isNaN(toMs) && targetMs > toMs) return false;
+    } else {
+      const targetMs = Date.parse(p.sentAt || p.createdAt);
+      if (!Number.isNaN(fromMs) && targetMs < fromMs) return false;
+      if (!Number.isNaN(toMs) && targetMs > toMs) return false;
     }
     return true;
   });
 
   return { parcels: filtered, counts };
+}
+
+export function listLogbook(
+  filters: {
+    dateField?: "activity" | "confirmed";
+    unit?: string;
+    status?: string;
+    q?: string;
+    from?: string;
+    to?: string;
+  },
+  viewer: PublicUser
+): LogbookResponse {
+  const dateField = filters.dateField === "confirmed" ? "confirmed" : "activity";
+  const scope = canViewAllParcels(viewer) ? "all" : "unit";
+  const scopeLabel =
+    scope === "all"
+      ? "Toàn bộ các đài / đơn vị gửi về"
+      : viewer.unit.trim()
+        ? `Đơn vị: ${viewer.unit.trim()}`
+        : `Tài khoản: ${viewer.displayName}`;
+
+  // First query without single-unit filter so station switcher pills stay visible
+  const { parcels: allScopedFiltered } = listParcels(
+    {
+      dateField,
+      status: filters.status,
+      q: filters.q,
+      from: filters.from,
+      to: filters.to,
+      unit: "all",
+    },
+    viewer
+  );
+
+  const breakdownMap = new Map<string, LogbookUnitBreakdown>();
+  for (const p of allScopedFiltered) {
+    const unitName = normalizeUnit(p.senderUnit);
+    let entry = breakdownMap.get(unitName);
+    if (!entry) {
+      entry = { unitName, total: 0, confirmed: 0, partial: 0, pending: 0 };
+      breakdownMap.set(unitName, entry);
+    }
+    entry.total += 1;
+    if (p.status === "confirmed") entry.confirmed += 1;
+    else if (p.status === "partial") entry.partial += 1;
+    else if (p.status === "draft" || p.status === "in_transit") entry.pending += 1;
+  }
+
+  const unitBreakdown = Array.from(breakdownMap.values()).sort(
+    (a, b) => b.total - a.total || a.unitName.localeCompare(b.unitName, "vi")
+  );
+  const availableUnits = unitBreakdown.map((u) => u.unitName);
+
+  const selectedUnit = (filters.unit || "all").trim();
+  const displayParcels =
+    selectedUnit && selectedUnit !== "all"
+      ? allScopedFiltered.filter(
+          (p) => normalizeUnit(p.senderUnit).toLowerCase() === selectedUnit.toLowerCase()
+        )
+      : allScopedFiltered;
+
+  // Fetch checklist items for all displayed parcels in a single query
+  const itemsByParcel = new Map<string, LogbookParcelItem[]>();
+  if (displayParcels.length > 0) {
+    const db = getDb();
+    const placeholders = displayParcels.map(() => "?").join(",");
+    const itemRows = db
+      .prepare(
+        `SELECT parcel_id, title, quantity, is_checked
+         FROM parcel_items
+         WHERE parcel_id IN (${placeholders})
+         ORDER BY sort_order ASC, rowid ASC`
+      )
+      .all(...displayParcels.map((p) => p.id)) as Array<{
+      parcel_id: string;
+      title: string;
+      quantity: number;
+      is_checked: number;
+    }>;
+
+    for (const r of itemRows) {
+      const list = itemsByParcel.get(r.parcel_id) || [];
+      list.push({
+        title: r.title,
+        quantity: r.quantity,
+        isChecked: r.is_checked === 1,
+      });
+      itemsByParcel.set(r.parcel_id, list);
+    }
+  }
+
+  // Group parcels by Vietnam day -> senderUnit
+  const dayMap = new Map<string, Map<string, LogbookParcelRow[]>>();
+  for (const p of displayParcels) {
+    const ts =
+      dateField === "confirmed"
+        ? p.confirmedAt || p.updatedAt
+        : p.sentAt || p.createdAt;
+    const dateKey = toDateKeyVN(ts);
+    const unitName = normalizeUnit(p.senderUnit);
+
+    let unitsInDay = dayMap.get(dateKey);
+    if (!unitsInDay) {
+      unitsInDay = new Map<string, LogbookParcelRow[]>();
+      dayMap.set(dateKey, unitsInDay);
+    }
+    const list = unitsInDay.get(unitName) || [];
+    list.push({
+      ...p,
+      items: itemsByParcel.get(p.id) || [],
+      groupDateKey: dateKey,
+      groupTimestamp: ts,
+    });
+    unitsInDay.set(unitName, list);
+  }
+
+  const days: LogbookDayGroup[] = Array.from(dayMap.entries())
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([dateKey, unitsInDay]) => {
+      const { dateLabel, weekdayLabel } = formatDayLabels(dateKey);
+      const units: LogbookUnitGroup[] = Array.from(unitsInDay.entries())
+        .sort((a, b) => a[0].localeCompare(b[0], "vi"))
+        .map(([unitName, parcelRows]) => {
+          parcelRows.sort((a, b) =>
+            b.groupTimestamp.localeCompare(a.groupTimestamp)
+          );
+          let confirmedCount = 0;
+          let partialCount = 0;
+          let pendingCount = 0;
+          for (const pr of parcelRows) {
+            if (pr.status === "confirmed") confirmedCount += 1;
+            else if (pr.status === "partial") partialCount += 1;
+            else if (pr.status === "draft" || pr.status === "in_transit") {
+              pendingCount += 1;
+            }
+          }
+          return {
+            unitName,
+            parcelCount: parcelRows.length,
+            confirmedCount,
+            partialCount,
+            pendingCount,
+            parcels: parcelRows,
+          };
+        });
+
+      const totalParcels = units.reduce((acc, u) => acc + u.parcelCount, 0);
+      const confirmedCount = units.reduce((acc, u) => acc + u.confirmedCount, 0);
+      const partialCount = units.reduce((acc, u) => acc + u.partialCount, 0);
+      const pendingCount = units.reduce((acc, u) => acc + u.pendingCount, 0);
+
+      return {
+        dateKey,
+        dateLabel,
+        weekdayLabel,
+        totalParcels,
+        unitCount: units.length,
+        confirmedCount,
+        partialCount,
+        pendingCount,
+        units,
+      };
+    });
+
+  const summary = {
+    totalParcels: displayParcels.length,
+    totalDays: days.length,
+    totalUnits: new Set(displayParcels.map((p) => normalizeUnit(p.senderUnit)))
+      .size,
+    confirmedCount: displayParcels.filter((p) => p.status === "confirmed")
+      .length,
+    partialCount: displayParcels.filter((p) => p.status === "partial").length,
+    inTransitCount: displayParcels.filter((p) => p.status === "in_transit")
+      .length,
+    overdueCount: displayParcels.filter((p) => p.isOverdue).length,
+    draftCount: displayParcels.filter((p) => p.status === "draft").length,
+  };
+
+  return {
+    scope,
+    scopeLabel,
+    dateField,
+    summary,
+    availableUnits,
+    unitBreakdown,
+    days,
+  };
 }
 
 export async function getParcelDetail(

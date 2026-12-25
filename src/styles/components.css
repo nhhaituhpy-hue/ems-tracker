@@ -1537,6 +1537,277 @@
   border-bottom-color: var(--primary);
 }
 
+/* ==================== LOGBOOK (/logbook) ==================== */
+.print-only {
+  display: none;
+}
+
+.logbook-unit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.unit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 400;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.unit-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.unit-pill.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.unit-pill-count {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+}
+
+.unit-pill.active .unit-pill-count {
+  background: rgba(15, 118, 110, 0.14);
+  color: var(--accent);
+}
+
+.segmented-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  flex-shrink: 0;
+}
+
+.seg-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 400;
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.seg-btn:hover {
+  color: var(--text);
+}
+
+.seg-btn.active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  box-shadow: var(--shadow-xs);
+}
+
+.logbook-days-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.logbook-day-card {
+  overflow: hidden;
+}
+
+.logbook-day-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 13px 18px;
+  background: var(--surface-hover);
+  border-bottom: 1px solid var(--border);
+}
+
+.logbook-day-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.logbook-day-date {
+  font-size: 1.02rem;
+  font-weight: 500;
+  color: var(--text);
+  margin: 0;
+}
+
+.logbook-day-weekday {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  font-weight: 300;
+}
+
+.logbook-day-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.logbook-units-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.logbook-unit-block {
+  border-bottom: 1px solid var(--border);
+}
+
+.logbook-unit-block:last-child {
+  border-bottom: 0;
+}
+
+.logbook-unit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 18px;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.logbook-unit-name {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.logbook-unit-count {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.logbook-parcel-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.logbook-parcel-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--border);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.logbook-parcel-row:last-child {
+  border-bottom: 0;
+}
+
+.logbook-parcel-row:hover {
+  background: #fafaf8;
+}
+
+.logbook-parcel-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.logbook-parcel-title-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.logbook-parcel-title {
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.logbook-parcel-title:hover {
+  color: var(--accent);
+}
+
+.logbook-parcel-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.logbook-items-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.logbook-item-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.logbook-item-chip.checked {
+  border-color: var(--st-confirmed-border);
+  background: var(--st-confirmed-bg);
+  color: var(--st-confirmed-fg);
+}
+
+.logbook-parcel-confirm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+  text-align: right;
+  min-width: 170px;
+}
+
+.logbook-confirm-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-size: 0.79rem;
+  line-height: 1.35;
+}
+
 /* ==================== RESPONSIVE ==================== */
 @media (max-width: 1024px) {
   .stats-strip {
@@ -1582,6 +1853,22 @@
   }
   .info-kv {
     grid-template-columns: 1fr;
+  }
+  .logbook-day-header,
+  .logbook-unit-header,
+  .logbook-parcel-row {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .logbook-parcel-row {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .logbook-parcel-confirm,
+  .logbook-confirm-info {
+    align-items: flex-start;
+    text-align: left;
+    min-width: 0;
   }
 }
 

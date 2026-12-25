@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT id, username, display_name, email, role, is_active, created_at, updated_at
+      `SELECT id, username, display_name, unit, email, role, is_active, created_at, updated_at
        FROM users
        ORDER BY created_at ASC`
     )
@@ -21,6 +21,7 @@ export async function GET(req: NextRequest) {
     id: string;
     username: string;
     display_name: string;
+    unit: string;
     email: string;
     role: UserRole;
     is_active: number;
@@ -38,6 +39,7 @@ export async function POST(req: NextRequest) {
   let body: {
     username?: string;
     displayName?: string;
+    unit?: string;
     email?: string;
     password?: string;
     role?: UserRole;
@@ -50,9 +52,11 @@ export async function POST(req: NextRequest) {
 
   const username = (body.username || "").trim().toLowerCase();
   const displayName = (body.displayName || "").trim();
+  const unit = (body.unit || "").trim();
   const email = (body.email || "").trim();
   const password = body.password || "";
-  const role: UserRole = body.role === "admin" ? "admin" : "staff";
+  const role: UserRole =
+    body.role === "admin" || body.role === "office" ? body.role : "staff";
 
   if (!/^[a-z0-9._-]{3,40}$/.test(username)) {
     return NextResponse.json(
@@ -87,9 +91,9 @@ export async function POST(req: NextRequest) {
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
   db.prepare(
-    `INSERT INTO users (id, username, display_name, email, password_hash, role, is_active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`
-  ).run(id, username, displayName, email, hashPassword(password), role, now, now);
+    `INSERT INTO users (id, username, display_name, unit, email, password_hash, role, is_active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+  ).run(id, username, displayName, unit, email, hashPassword(password), role, now, now);
 
   return NextResponse.json(
     {
@@ -97,6 +101,7 @@ export async function POST(req: NextRequest) {
         id,
         username,
         display_name: displayName,
+        unit,
         email,
         role,
         is_active: 1,

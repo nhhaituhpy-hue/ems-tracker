@@ -71,9 +71,10 @@ function initializeSchema(db: Database.Database): void {
       id TEXT PRIMARY KEY,
       username TEXT NOT NULL UNIQUE COLLATE NOCASE,
       display_name TEXT NOT NULL,
+      unit TEXT NOT NULL DEFAULT '',
       email TEXT NOT NULL DEFAULT '',
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('admin', 'staff')) DEFAULT 'staff',
+      role TEXT NOT NULL CHECK(role IN ('admin', 'office', 'staff')) DEFAULT 'staff',
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -211,6 +212,46 @@ function initializeSchema(db: Database.Database): void {
     .all() as Array<{ name: string }>;
   if (!parcelCols.some((c) => c.name === "sender_unit")) {
     db.exec("ALTER TABLE parcels ADD COLUMN sender_unit TEXT NOT NULL DEFAULT ''");
+  }
+
+  // Idempotent migration for existing databases created before users.unit and 'office' role
+  const usersTableMeta = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+    .get() as { sql: string } | undefined;
+  const userCols = db
+    .prepare("PRAGMA table_info(users)")
+    .all() as Array<{ name: string }>;
+  const hasUnitCol = userCols.some((c) => c.name === "unit");
+  const hasOfficeRole = Boolean(usersTableMeta?.sql?.includes("'office'"));
+
+  if (!hasUnitCol || !hasOfficeRole) {
+    db.pragma("foreign_keys = OFF");
+    try {
+      const migrateUsersTx = db.transaction(() => {
+        db.exec(`
+          CREATE TABLE users_migrated (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            display_name TEXT NOT NULL,
+            unit TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '',
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('admin', 'office', 'staff')) DEFAULT 'staff',
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          INSERT INTO users_migrated (id, username, display_name, unit, email, password_hash, role, is_active, created_at, updated_at)
+          SELECT id, username, display_name, ${hasUnitCol ? "COALESCE(unit, '')" : "''"}, email, password_hash, role, is_active, created_at, updated_at
+          FROM users;
+          DROP TABLE users;
+          ALTER TABLE users_migrated RENAME TO users;
+        `);
+      });
+      migrateUsersTx();
+    } finally {
+      db.pragma("foreign_keys = ON");
+    }
   }
 
   const now = new Date().toISOString();

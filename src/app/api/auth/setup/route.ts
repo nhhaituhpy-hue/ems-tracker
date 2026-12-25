@@ -23,6 +23,7 @@ export async function POST(req: NextRequest) {
   let body: {
     username?: string;
     displayName?: string;
+    unit?: string;
     email?: string;
     password?: string;
     setupSecret?: string;
@@ -46,6 +47,7 @@ export async function POST(req: NextRequest) {
 
   const username = (body.username || "").trim().toLowerCase();
   const displayName = (body.displayName || "").trim();
+  const unit = (body.unit || "").trim();
   const email = (body.email || "").trim();
   const password = body.password || "";
 
@@ -86,9 +88,9 @@ export async function POST(req: NextRequest) {
         throw new Error("ALREADY_INITIALIZED");
       }
       db.prepare(
-        `INSERT INTO users (id, username, display_name, email, password_hash, role, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'admin', 1, ?, ?)`
-      ).run(userId, username, displayName, email, passwordHash, now, now);
+        `INSERT INTO users (id, username, display_name, unit, email, password_hash, role, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'admin', 1, ?, ?)`
+      ).run(userId, username, displayName, unit, email, passwordHash, now, now);
     });
     createTx();
   } catch (err) {
@@ -105,6 +107,7 @@ export async function POST(req: NextRequest) {
     id: userId,
     username,
     display_name: displayName,
+    unit,
     email,
     role: "admin" as UserRole,
     is_active: 1,

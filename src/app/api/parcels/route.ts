@@ -23,9 +23,15 @@ export async function GET(req: NextRequest) {
   const q = searchParams.get("q") || "";
   const from = searchParams.get("from") || "";
   const to = searchParams.get("to") || "";
+  const unit = searchParams.get("unit") || "all";
+  const dateField =
+    searchParams.get("dateField") === "confirmed" ? "confirmed" : "activity";
   const overdueOnly = searchParams.get("overdueOnly") === "true";
 
-  const result = listParcels({ status, q, from, to, overdueOnly });
+  const result = listParcels(
+    { status, q, from, to, overdueOnly, unit, dateField },
+    auth.user
+  );
   return NextResponse.json(result);
 }
 
@@ -114,7 +120,7 @@ export async function POST(req: NextRequest) {
       code,
       title,
       (body.senderName ?? settings.defaultSenderName ?? auth.user.displayName).trim(),
-      (body.senderUnit ?? settings.defaultSenderUnit ?? "").trim(),
+      (body.senderUnit ?? (auth.user.unit || settings.defaultSenderUnit) ?? "").trim(),
       (body.senderPhone ?? settings.defaultSenderPhone ?? "").trim(),
       (body.senderAddress ?? settings.defaultSenderAddress ?? "").trim(),
       (body.recipientDept ?? settings.defaultRecipientDept ?? "Đội Hành chính Tổng hợp").trim(),

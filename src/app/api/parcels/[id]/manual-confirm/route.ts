@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { canAccessParcel, requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { getParcelDetail, logParcelEvent } from "@/lib/parcels";
 import { dispatchWebhook } from "@/lib/webhook";
@@ -40,13 +40,27 @@ export async function POST(
 
   const db = getDb();
   const row = db
-    .prepare("SELECT id, status, recipient_dept FROM parcels WHERE id = ?")
+    .prepare(
+      "SELECT id, status, recipient_dept, created_by, sender_unit FROM parcels WHERE id = ?"
+    )
     .get(id) as
-    | { id: string; status: string; recipient_dept: string }
+    | {
+        id: string;
+        status: string;
+        recipient_dept: string;
+        created_by: string | null;
+        sender_unit: string;
+      }
     | undefined;
 
   if (!row) {
     return NextResponse.json({ error: "Không tìm thấy bưu kiện" }, { status: 404 });
+  }
+  if (!canAccessParcel(auth.user, row)) {
+    return NextResponse.json(
+      { error: "Bạn không có quyền thao tác trên bưu kiện này." },
+      { status: 403 }
+    );
   }
   if (row.status !== "draft" && row.status !== "in_transit") {
     return NextResponse.json(

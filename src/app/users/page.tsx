@@ -12,13 +12,14 @@ export default async function UsersPage() {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT id, username, display_name, email, role, is_active, created_at, updated_at
+      `SELECT id, username, display_name, unit, email, role, is_active, created_at, updated_at
        FROM users ORDER BY created_at ASC`
     )
     .all() as Array<{
     id: string;
     username: string;
     display_name: string;
+    unit: string;
     email: string;
     role: UserRole;
     is_active: number;

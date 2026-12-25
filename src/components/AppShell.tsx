@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BookOpen,
   ChevronDown,
   FileStack,
   KeyRound,
@@ -14,6 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { ROLE_LABELS } from "@/lib/format";
 import type { PublicUser } from "@/lib/types";
 import { useToast } from "./ToastProvider";
 
@@ -47,6 +49,7 @@ export function AppShell({
 
   const navItems = [
     { href: "/", label: "Bưu kiện", icon: Package, match: (p: string) => p === "/" || p.startsWith("/parcels") },
+    { href: "/logbook", label: "Sổ theo ngày", icon: BookOpen, match: (p: string) => p.startsWith("/logbook") },
     { href: "/templates", label: "Mẫu checklist", icon: FileStack, match: (p: string) => p.startsWith("/templates") },
     ...(user.role === "admin"
       ? [
@@ -143,7 +146,8 @@ export function AppShell({
                   <div className="dropdown-meta">
                     <div className="dropdown-meta-name">{user.displayName}</div>
                     <div className="dropdown-meta-role">
-                      @{user.username} · {user.role === "admin" ? "Quản trị viên" : "Nhân viên"}
+                      @{user.username} · {ROLE_LABELS[user.role]}
+                      {user.unit ? ` · ${user.unit}` : ""}
                     </div>
                   </div>
                   <button

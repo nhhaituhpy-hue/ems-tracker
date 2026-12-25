@@ -227,4 +227,66 @@
     width: 165mm;
     min-height: 92mm;
   }
+  .print-only {
+    display: block !important;
+  }
+  .page-container {
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .logbook-page {
+    padding: 12mm !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+  .logbook-print-header {
+    border-bottom: 1.5px solid #18181b;
+    padding-bottom: 8px;
+    margin-bottom: 14px;
+  }
+  .logbook-print-title {
+    font-size: 13pt;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: #111;
+  }
+  .logbook-print-sub {
+    font-size: 8.5pt;
+    color: #3f3f46;
+    margin-top: 3px;
+  }
+  .logbook-day-card {
+    border: 1px solid #18181b !important;
+    box-shadow: none !important;
+    border-radius: 4px !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .logbook-day-header {
+    background: #f4f4f2 !important;
+    border-bottom: 1px solid #18181b !important;
+    padding: 7px 12px !important;
+  }
+  .logbook-unit-header {
+    background: #fafaf8 !important;
+    border-bottom: 1px solid #a1a1aa !important;
+    padding: 5px 12px !important;
+  }
+  .logbook-parcel-row {
+    padding: 7px 12px !important;
+    border-bottom: 1px solid #d4d4d8 !important;
+  }
+  .logbook-parcel-title {
+    color: #111 !important;
+    text-decoration: none !important;
+  }
+  .logbook-item-chip {
+    border-color: #a1a1aa !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+  .logbook-item-chip.checked {
+    font-weight: 500;
+  }
 }

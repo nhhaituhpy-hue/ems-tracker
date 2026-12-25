@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  BookOpen,
   Camera,
   ChevronDown,
   Download,
@@ -34,9 +35,13 @@ interface ParcelCounts {
 export function ParcelsDashboard({
   initialParcels,
   initialCounts,
+  canViewAll = true,
+  userUnit = "",
 }: {
   initialParcels: ParcelSummaryDTO[];
   initialCounts: ParcelCounts;
+  canViewAll?: boolean;
+  userUnit?: string;
 }) {
   const { showToast } = useToast();
   const [parcels, setParcels] = useState<ParcelSummaryDTO[]>(initialParcels);
@@ -150,11 +155,18 @@ export function ParcelsDashboard({
         <div>
           <h1>Quản lý bưu kiện EMS</h1>
           <p className="page-subtitle">
-            Theo dõi hồ sơ gửi Đội Hành chính Tổng hợp và trạng thái xác nhận qua mã QR dùng một lần.
+            {canViewAll
+              ? "Toàn bộ các đài gửi về Đội Hành chính Tổng hợp và trạng thái xác nhận qua mã QR dùng một lần."
+              : `${userUnit ? `Đơn vị: ${userUnit} · ` : ""}Theo dõi hồ sơ gửi Đội Hành chính Tổng hợp và trạng thái xác nhận qua mã QR dùng một lần.`}
           </p>
         </div>
 
         <div className="header-btn-group">
+          <Link href="/logbook" className="btn btn-secondary">
+            <BookOpen size={15} />
+            <span>Sổ theo ngày</span>
+          </Link>
+
           <div style={{ position: "relative" }}>
             <button
               type="button"

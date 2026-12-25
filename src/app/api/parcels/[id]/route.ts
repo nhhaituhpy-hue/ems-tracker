@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { canAccessParcel, requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { getParcelDetail, logParcelEvent } from "@/lib/parcels";
 import { deleteUploadFile } from "@/lib/storage";
@@ -19,6 +19,12 @@ export async function GET(
   const parcel = await getParcelDetail(id, req.url);
   if (!parcel) {
     return NextResponse.json({ error: "Không tìm thấy bưu kiện" }, { status: 404 });
+  }
+  if (!canAccessParcel(auth.user, parcel)) {
+    return NextResponse.json(
+      { error: "Bạn không có quyền truy cập bưu kiện này." },
+      { status: 403 }
+    );
   }
   return NextResponse.json({ parcel });
 }
@@ -54,11 +60,18 @@ export async function PATCH(
         recipient_phone: string;
         recipient_address: string;
         notes: string;
+        created_by: string | null;
       }
     | undefined;
 
   if (!existing) {
     return NextResponse.json({ error: "Không tìm thấy bưu kiện" }, { status: 404 });
+  }
+  if (!canAccessParcel(auth.user, existing)) {
+    return NextResponse.json(
+      { error: "Bạn không có quyền chỉnh sửa bưu kiện này." },
+      { status: 403 }
+    );
   }
 
   let body: {

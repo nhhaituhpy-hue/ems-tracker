@@ -108,10 +108,39 @@ export function destroySessionByToken(rawToken: string | undefined): void {
   db.prepare("DELETE FROM sessions WHERE id = ?").run(tokenHash);
 }
 
+export const ROLE_LABELS: Record<UserRole, string> = {
+  admin: "Quản trị viên",
+  office: "Đội Tổng hợp",
+  staff: "Nhân viên (Đài)",
+};
+
+export function canViewAllParcels(user: PublicUser): boolean {
+  return user.role === "admin" || user.role === "office";
+}
+
+export function canAccessParcel(
+  user: PublicUser,
+  parcel: {
+    created_by?: string | null;
+    createdBy?: string | null;
+    sender_unit?: string | null;
+    senderUnit?: string | null;
+  }
+): boolean {
+  if (canViewAllParcels(user)) return true;
+  const ownerId = parcel.created_by ?? parcel.createdBy ?? null;
+  if (ownerId && ownerId === user.id) return true;
+  const userUnit = (user.unit || "").trim().toLowerCase();
+  const parcelUnit = (parcel.sender_unit ?? parcel.senderUnit ?? "").trim().toLowerCase();
+  if (userUnit && parcelUnit && userUnit === parcelUnit) return true;
+  return false;
+}
+
 interface SessionUserRow {
   id: string;
   username: string;
   display_name: string;
+  unit: string;
   email: string;
   role: UserRole;
   is_active: number;
@@ -124,6 +153,7 @@ export function mapUserRow(row: {
   id: string;
   username: string;
   display_name: string;
+  unit?: string;
   email: string;
   role: UserRole;
   is_active: number;
@@ -134,6 +164,7 @@ export function mapUserRow(row: {
     id: row.id,
     username: row.username,
     displayName: row.display_name,
+    unit: row.unit || "",
     email: row.email,
     role: row.role,
     isActive: row.is_active === 1,
@@ -150,7 +181,7 @@ export function getUserBySessionToken(
   const tokenHash = hashSessionToken(rawToken);
   const row = db
     .prepare(
-      `SELECT u.id, u.username, u.display_name, u.email, u.role, u.is_active,
+      `SELECT u.id, u.username, u.display_name, u.unit, u.email, u.role, u.is_active,
               u.created_at, u.updated_at, s.expires_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
