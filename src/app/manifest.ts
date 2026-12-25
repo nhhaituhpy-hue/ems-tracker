@@ -7,6 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     description:
       "Theo dõi bưu kiện EMS gửi Đội Hành chính Tổng hợp với mã QR xác nhận một lần và thông báo Zalo tự động.",
     lang: "vi",
+    id: "/",
     start_url: "/",
     scope: "/",
     display: "standalone",

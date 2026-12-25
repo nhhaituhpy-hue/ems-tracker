@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, IBM_Plex_Mono } from "next/font/google";
 import { NavigationProgress } from "@/components/NavigationProgress";
+import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
+import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { ToastProvider } from "@/components/ToastProvider";
 import "@/styles/tokens.css";
 import "@/styles/base.css";
@@ -65,6 +67,8 @@ export default function RootLayout({
       <body>
         <NavigationProgress />
         <ToastProvider>{children}</ToastProvider>
+        <ServiceWorkerRegister />
+        <PwaInstallPrompt />
       </body>
     </html>
   );
