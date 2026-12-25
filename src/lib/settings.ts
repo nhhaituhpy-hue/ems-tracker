@@ -55,6 +55,7 @@ export function getSettings(): AppSettingsDTO {
         : 3,
     overdueBusinessDaysOnly: (m.overdue_business_days_only ?? "true") !== "false",
     defaultSenderName: m.default_sender_name || "",
+    defaultSenderUnit: m.default_sender_unit || "",
     defaultSenderPhone: m.default_sender_phone || "",
     defaultSenderAddress: m.default_sender_address || "",
     defaultRecipientDept:
@@ -69,6 +70,7 @@ export function getPublicDefaults(): ParcelDefaultsDTO {
   return {
     defaultOverdueDays: s.defaultOverdueDays,
     defaultSenderName: s.defaultSenderName,
+    defaultSenderUnit: s.defaultSenderUnit,
     defaultSenderPhone: s.defaultSenderPhone,
     defaultSenderAddress: s.defaultSenderAddress,
     defaultRecipientDept: s.defaultRecipientDept,
@@ -112,6 +114,9 @@ export function updateSettings(patch: Partial<AppSettingsDTO>): AppSettingsDTO {
   }
   if (patch.defaultSenderName !== undefined) {
     pairs.push(["default_sender_name", patch.defaultSenderName.trim()]);
+  }
+  if (patch.defaultSenderUnit !== undefined) {
+    pairs.push(["default_sender_unit", patch.defaultSenderUnit.trim()]);
   }
   if (patch.defaultSenderPhone !== undefined) {
     pairs.push(["default_sender_phone", patch.defaultSenderPhone.trim()]);

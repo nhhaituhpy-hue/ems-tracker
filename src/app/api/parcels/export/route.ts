@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
-import { formatDateTimeVN, STATUS_LABELS } from "@/lib/format";
+import { formatDateTimeVN, formatSenderDisplay, STATUS_LABELS } from "@/lib/format";
 import { listParcels } from "@/lib/parcels";
 
 export const dynamic = "force-dynamic";
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
     p.trackingNumber,
     p.carrier,
     p.shippingFee ?? "",
-    p.senderName,
+    formatSenderDisplay(p.senderName, p.senderUnit),
     p.recipientDept,
     p.itemCount,
     p.checkedCount,

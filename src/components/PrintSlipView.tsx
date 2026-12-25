@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Printer } from "lucide-react";
-import { formatDateVN } from "@/lib/format";
+import { formatDateVN, formatSenderDisplay } from "@/lib/format";
 import type { ParcelDetailDTO } from "@/lib/types";
 
 type PrintFormat = "a6" | "quarter-a4" | "label";
@@ -15,6 +15,7 @@ function SlipContent({
   parcel: ParcelDetailDTO;
   showItems: boolean;
 }) {
+  const senderDisplay = formatSenderDisplay(parcel.senderName, parcel.senderUnit);
   return (
     <>
       <div>
@@ -30,9 +31,9 @@ function SlipContent({
 
         <div className="slip-title">{parcel.title}</div>
         <div className="slip-meta">
-          {parcel.senderName && (
+          {senderDisplay && (
             <div>
-              <strong>Người gửi:</strong> {parcel.senderName}
+              <strong>Gửi từ:</strong> {senderDisplay}
               {parcel.senderPhone ? ` (${parcel.senderPhone})` : ""}
             </div>
           )}
@@ -150,7 +151,7 @@ export function PrintSlipView({ parcel }: { parcel: ParcelDetailDTO }) {
               <div>
                 <div className="label-box-title">Người gửi</div>
                 <div className="label-text" style={{ fontWeight: 600 }}>
-                  {parcel.senderName || "—"}
+                  {formatSenderDisplay(parcel.senderName, parcel.senderUnit) || "—"}
                 </div>
                 {parcel.senderPhone && (
                   <div className="label-text">SĐT: {parcel.senderPhone}</div>

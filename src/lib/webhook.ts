@@ -10,6 +10,7 @@ interface ParcelWebhookRow {
   code: string;
   title: string;
   sender_name: string;
+  sender_unit: string;
   recipient_dept: string;
   tracking_number: string;
   carrier: string;
@@ -187,7 +188,7 @@ export async function dispatchWebhook(
     parcel =
       (db
         .prepare(
-          `SELECT id, code, title, sender_name, recipient_dept, tracking_number, carrier,
+          `SELECT id, code, title, sender_name, sender_unit, recipient_dept, tracking_number, carrier,
                   sent_at, status, overdue_days, confirmed_at, confirmed_by_name,
                   confirmed_by_dept, confirm_method, confirm_note
            FROM parcels WHERE id = ?`
@@ -224,6 +225,7 @@ export async function dispatchWebhook(
       title: parcel.title,
       status: parcel.status,
       sender_name: parcel.sender_name,
+      sender_unit: parcel.sender_unit,
       recipient_dept: parcel.recipient_dept,
       tracking_number: parcel.tracking_number,
       carrier: parcel.carrier,

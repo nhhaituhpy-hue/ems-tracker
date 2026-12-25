@@ -51,7 +51,10 @@ export function ParcelForm({
   const [overdueDays, setOverdueDays] = useState(defaults.defaultOverdueDays);
   const [showShipping, setShowShipping] = useState(false);
 
-  const [senderName, setSenderName] = useState(defaults.defaultSenderName || defaultSenderName);
+  const [senderName, setSenderName] = useState(
+    defaults.defaultSenderName || defaultSenderName
+  );
+  const [senderUnit, setSenderUnit] = useState(defaults.defaultSenderUnit || "");
   const [senderPhone, setSenderPhone] = useState(defaults.defaultSenderPhone);
   const [senderAddress, setSenderAddress] = useState(defaults.defaultSenderAddress);
   const [recipientDept, setRecipientDept] = useState(
@@ -64,14 +67,11 @@ export function ParcelForm({
   const [items, setItems] = useState<DraftItem[]>([
     { localId: makeLocalId(), title: "", quantity: 1, note: "", images: [] },
   ]);
-  const [overviewImages, setOverviewImages] = useState<DraftImage[]>([]);
-  const [draggingOverview, setDraggingOverview] = useState(false);
 
   const [saveAsTemplate, setSaveAsTemplate] = useState(false);
   const [templateName, setTemplateName] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const overviewInputRef = useRef<HTMLInputElement>(null);
   const createdUrlsRef = useRef<string[]>([]);
 
   useEffect(() => {
@@ -95,12 +95,6 @@ export function ParcelForm({
     return results;
   }
 
-  async function addOverviewFiles(files: FileList | File[]) {
-    const processed = await processFiles(files);
-    if (processed.length === 0) return;
-    setOverviewImages((prev) => [...prev, ...processed].slice(0, 5));
-  }
-
   async function addItemFiles(itemLocalId: string, files: FileList | File[]) {
     const processed = await processFiles(files);
     if (processed.length === 0) return;
@@ -111,21 +105,6 @@ export function ParcelForm({
           : it
       )
     );
-  }
-
-  function handlePaste(e: React.ClipboardEvent) {
-    const pastedFiles: File[] = [];
-    for (const item of Array.from(e.clipboardData.items)) {
-      if (item.type.startsWith("image/")) {
-        const f = item.getAsFile();
-        if (f) pastedFiles.push(f);
-      }
-    }
-    if (pastedFiles.length > 0) {
-      e.preventDefault();
-      addOverviewFiles(pastedFiles);
-      showToast(`Đã dán ${pastedFiles.length} ảnh tổng thể từ clipboard`, "info");
-    }
   }
 
   function applyTemplate(templateId: string) {
@@ -144,10 +123,6 @@ export function ParcelForm({
       }))
     );
     showToast(`Đã áp dụng mẫu "${tpl.name}"`, "info");
-  }
-
-  function removeOverviewImage(localId: string) {
-    setOverviewImages((prev) => prev.filter((img) => img.localId !== localId));
   }
 
   function removeItemImage(itemLocalId: string, imgLocalId: string) {
@@ -181,7 +156,8 @@ export function ParcelForm({
           title: title.trim(),
           notes: notes.trim(),
           overdueDays: Number(overdueDays) || 3,
-          senderName,
+          senderName: senderName.trim(),
+          senderUnit: senderUnit.trim(),
           senderPhone,
           senderAddress,
           recipientDept,
@@ -204,19 +180,6 @@ export function ParcelForm({
 
       const parcel = createData.parcel;
       const parcelId: string = parcel.id;
-
-      // Upload overview images
-      if (overviewImages.length > 0) {
-        const fd = new FormData();
-        fd.append("kind", "parcel_overview");
-        for (const img of overviewImages) {
-          fd.append("files", img.file, img.file.name);
-        }
-        await fetch(`/api/parcels/${parcelId}/attachments`, {
-          method: "POST",
-          body: fd,
-        });
-      }
 
       // Upload per-item reference thumbnails
       for (let i = 0; i < validItems.length; i++) {
@@ -263,7 +226,7 @@ export function ParcelForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} onPaste={handlePaste}>
+    <form onSubmit={handleSubmit}>
       <div className="page-header">
         <div>
           <Link
@@ -276,7 +239,7 @@ export function ParcelForm({
           </Link>
           <h1>Tạo bưu kiện mới</h1>
           <p className="page-subtitle">
-            Nhập danh mục hồ sơ và gắn ảnh thumbnail (tùy chọn). Sau khi lưu sẽ sinh ngay mã QR dùng 1 lần.
+            Nhập tên hồ sơ, người gửi / đơn vị và danh mục tài liệu kèm ảnh thumbnail (tùy chọn).
           </p>
         </div>
       </div>
@@ -311,7 +274,7 @@ export function ParcelForm({
             <div className="form-grid">
               <div className="field col-span-2">
                 <label className="field-label" htmlFor="p-title">
-                  Tiêu đề / Nội dung chính *
+                  Tên hồ sơ / Nội dung chính *
                 </label>
                 <input
                   id="p-title"
@@ -321,6 +284,34 @@ export function ParcelForm({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="VD: Hồ sơ thanh toán hợp đồng tháng 12/2026"
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="p-sname">
+                  Người gửi
+                </label>
+                <input
+                  id="p-sname"
+                  type="text"
+                  className="input"
+                  value={senderName}
+                  onChange={(e) => setSenderName(e.target.value)}
+                  placeholder="VD: Nguyễn Hoàng Hải"
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="p-sunit">
+                  Đơn vị gửi
+                </label>
+                <input
+                  id="p-sunit"
+                  type="text"
+                  className="input"
+                  value={senderUnit}
+                  onChange={(e) => setSenderUnit(e.target.value)}
+                  placeholder="VD: Đài Tuy Hòa"
                 />
               </div>
 
@@ -354,7 +345,7 @@ export function ParcelForm({
 
               <div className="field col-span-2">
                 <label className="field-label" htmlFor="p-notes">
-                  Ghi chú thêm cho người nhận (tùy chọn)
+                  Ghi chú nội bộ (chỉ xem trong quản trị, không hiển thị trên trang QR)
                 </label>
                 <textarea
                   id="p-notes"
@@ -362,7 +353,7 @@ export function ParcelForm({
                   style={{ minHeight: 68 }}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="VD: Vui lòng chuyển chị Lan kiểm tra trước 17h..."
+                  placeholder="Ghi chú riêng cho bạn theo dõi (không hiển thị cho người quét QR)…"
                 />
               </div>
             </div>
@@ -501,72 +492,6 @@ export function ParcelForm({
           </div>
         </section>
 
-        {/* Overview Photos */}
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2>Ảnh tổng thể bưu kiện (tùy chọn)</h2>
-              <p className="field-hint">
-                Chụp xấp hồ sơ / phong bì trước khi niêm phong. Hỗ trợ kéo thả hoặc nhấn <span className="mono">Ctrl+V</span> để dán ảnh trực tiếp.
-              </p>
-            </div>
-          </div>
-          <div className="card-body">
-            <div
-              className={`dropzone${draggingOverview ? " dragging" : ""}`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDraggingOverview(true);
-              }}
-              onDragLeave={() => setDraggingOverview(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDraggingOverview(false);
-                if (e.dataTransfer.files) addOverviewFiles(e.dataTransfer.files);
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <ThumbnailStrip
-                  size="md"
-                  items={overviewImages.map((im, i) => ({
-                    id: im.localId,
-                    url: im.previewUrl,
-                    label: `Ảnh tổng thể ${i + 1}`,
-                  }))}
-                  onRemove={removeOverviewImage}
-                />
-                {overviewImages.length === 0 && (
-                  <span className="field-hint">
-                    Kéo thả ảnh, dán từ clipboard hoặc chọn tệp (tối đa 5 ảnh, tự nén nhẹ WebP).
-                  </span>
-                )}
-              </div>
-
-              {overviewImages.length < 5 && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => overviewInputRef.current?.click()}
-                >
-                  <ImagePlus size={15} />
-                  <span>Thêm ảnh</span>
-                </button>
-              )}
-              <input
-                ref={overviewInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="sr-only"
-                onChange={(e) => {
-                  if (e.target.files) addOverviewFiles(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-            </div>
-          </div>
-        </section>
-
         {/* Collapsible Envelope Address Details */}
         <section className="card">
           <button
@@ -576,7 +501,7 @@ export function ParcelForm({
             onClick={() => setShowShipping((v) => !v)}
           >
             <div>
-              <h2>Thông tin nhãn dán phong bì (Người gửi / Người nhận)</h2>
+              <h2>Thông tin nhãn dán phong bì (tùy chọn)</h2>
               <p className="field-hint">Dùng khi in nhãn dán bên ngoài phong bì EMS (đã điền sẵn từ Cài đặt).</p>
             </div>
             {showShipping ? <ChevronUp size={18} className="muted" /> : <ChevronDown size={18} className="muted" />}
@@ -585,14 +510,10 @@ export function ParcelForm({
           {showShipping && (
             <div className="card-body form-grid" style={{ borderTop: "1px solid var(--border)" }}>
               <div className="field">
-                <label className="field-label" htmlFor="p-sname">Tên người gửi</label>
-                <input id="p-sname" className="input" value={senderName} onChange={(e) => setSenderName(e.target.value)} />
-              </div>
-              <div className="field">
                 <label className="field-label" htmlFor="p-sphone">SĐT người gửi</label>
                 <input id="p-sphone" className="input" value={senderPhone} onChange={(e) => setSenderPhone(e.target.value)} />
               </div>
-              <div className="field col-span-2">
+              <div className="field">
                 <label className="field-label" htmlFor="p-saddr">Địa chỉ người gửi</label>
                 <input id="p-saddr" className="input" value={senderAddress} onChange={(e) => setSenderAddress(e.target.value)} />
               </div>

@@ -43,6 +43,16 @@ const DEFAULT_TEMPLATES: Array<{
       { title: "Phiếu thông tin nhân sự", quantity: 1 },
     ],
   },
+  {
+    name: "Thanh toán công tác phí (GĐĐ + ĐNTT + ĐNGQCV + HĐ vé)",
+    description: "Bộ chứng từ công tác phí thường gửi từ các đài (Tuy Hòa, Phú Bài, Đồng Hới...)",
+    items: [
+      { title: "Giấy đi đường (GĐĐ)", quantity: 1 },
+      { title: "Giấy đề nghị thanh toán (ĐNTT)", quantity: 1 },
+      { title: "Đề nghị giải quyết công việc (ĐNGQCV)", quantity: 1 },
+      { title: "Hóa đơn vé (HĐ vé)", quantity: 1 },
+    ],
+  },
 ];
 
 let dbInstance: Database.Database | null = null;
@@ -100,6 +110,7 @@ function initializeSchema(db: Database.Database): void {
       code TEXT NOT NULL UNIQUE,
       title TEXT NOT NULL,
       sender_name TEXT NOT NULL DEFAULT '',
+      sender_unit TEXT NOT NULL DEFAULT '',
       sender_phone TEXT NOT NULL DEFAULT '',
       sender_address TEXT NOT NULL DEFAULT '',
       recipient_dept TEXT NOT NULL DEFAULT 'Đội Hành chính Tổng hợp',
@@ -194,6 +205,14 @@ function initializeSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_created_at ON webhook_deliveries(created_at DESC);
   `);
 
+  // Idempotent migration for existing databases created before sender_unit was added
+  const parcelCols = db
+    .prepare("PRAGMA table_info(parcels)")
+    .all() as Array<{ name: string }>;
+  if (!parcelCols.some((c) => c.name === "sender_unit")) {
+    db.exec("ALTER TABLE parcels ADD COLUMN sender_unit TEXT NOT NULL DEFAULT ''");
+  }
+
   const now = new Date().toISOString();
   const insertSetting = db.prepare(
     "INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)"
@@ -207,6 +226,7 @@ function initializeSchema(db: Database.Database): void {
     ["default_overdue_days", "3"],
     ["overdue_business_days_only", "true"],
     ["default_sender_name", ""],
+    ["default_sender_unit", ""],
     ["default_sender_phone", ""],
     ["default_sender_address", ""],
     ["default_recipient_dept", "Đội Hành chính Tổng hợp"],

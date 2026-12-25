@@ -74,6 +74,7 @@ export interface ParcelSummaryDTO {
   code: string;
   title: string;
   senderName: string;
+  senderUnit: string;
   recipientDept: string;
   recipientContact: string;
   status: ParcelStatus;
@@ -140,6 +141,7 @@ export interface AppSettingsDTO {
   defaultOverdueDays: number;
   overdueBusinessDaysOnly: boolean;
   defaultSenderName: string;
+  defaultSenderUnit: string;
   defaultSenderPhone: string;
   defaultSenderAddress: string;
   defaultRecipientDept: string;
@@ -150,6 +152,7 @@ export interface AppSettingsDTO {
 export interface ParcelDefaultsDTO {
   defaultOverdueDays: number;
   defaultSenderName: string;
+  defaultSenderUnit: string;
   defaultSenderPhone: string;
   defaultSenderAddress: string;
   defaultRecipientDept: string;
@@ -177,18 +180,13 @@ export interface PublicConfirmActiveResponse {
     code: string;
     title: string;
     senderName: string;
+    senderUnit: string;
     recipientDept: string;
     trackingNumber: string;
     carrier: string;
     sentAt: string | null;
-    notes: string;
     createdAt: string;
   };
-  overviewAttachments: Array<{
-    id: string;
-    originalFilename: string;
-    url: string;
-  }>;
   items: Array<{
     id: string;
     sortOrder: number;

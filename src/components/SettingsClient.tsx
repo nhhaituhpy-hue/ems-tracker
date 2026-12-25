@@ -367,8 +367,19 @@ export function SettingsClient({
                 <input
                   id="st-sn"
                   className="input"
+                  placeholder="VD: Nguyễn Hoàng Hải"
                   value={form.defaultSenderName}
                   onChange={(e) => setForm((p) => ({ ...p, defaultSenderName: e.target.value }))}
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="st-su">Đơn vị gửi mặc định</label>
+                <input
+                  id="st-su"
+                  className="input"
+                  placeholder="VD: Đài Tuy Hòa"
+                  value={form.defaultSenderUnit}
+                  onChange={(e) => setForm((p) => ({ ...p, defaultSenderUnit: e.target.value }))}
                 />
               </div>
               <div className="field">
@@ -380,7 +391,7 @@ export function SettingsClient({
                   onChange={(e) => setForm((p) => ({ ...p, defaultSenderPhone: e.target.value }))}
                 />
               </div>
-              <div className="field col-span-2">
+              <div className="field">
                 <label className="field-label" htmlFor="st-sa">Địa chỉ người gửi</label>
                 <input
                   id="st-sa"

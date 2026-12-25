@@ -15,7 +15,7 @@ import {
   Truck,
   X,
 } from "lucide-react";
-import { formatDateTimeVN } from "@/lib/format";
+import { formatDateTimeVN, formatSenderDisplay } from "@/lib/format";
 import type { ParcelSummaryDTO } from "@/lib/types";
 import { BarcodeScannerModal } from "./BarcodeScannerModal";
 import { StatusBadge } from "./StatusBadge";
@@ -329,8 +329,10 @@ export function ParcelsDashboard({
                       </td>
                       <td>
                         <div>{p.recipientDept}</div>
-                        {p.senderName && (
-                          <div className="parcel-row-sub">Gửi bởi {p.senderName}</div>
+                        {formatSenderDisplay(p.senderName, p.senderUnit) && (
+                          <div className="parcel-row-sub">
+                            Gửi bởi {formatSenderDisplay(p.senderName, p.senderUnit)}
+                          </div>
                         )}
                       </td>
                       <td>

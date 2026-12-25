@@ -22,7 +22,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { compressImageFile } from "@/lib/client-image";
-import { formatCurrencyVND, formatDateTimeVN } from "@/lib/format";
+import { formatCurrencyVND, formatDateTimeVN, formatSenderDisplay } from "@/lib/format";
 import type { ParcelDetailDTO, UserRole } from "@/lib/types";
 import { BarcodeScannerModal } from "./BarcodeScannerModal";
 import { StatusBadge } from "./StatusBadge";
@@ -219,25 +219,6 @@ export function ParcelDetailView({
     router.refresh();
   }
 
-  async function handleAddOverviewImage(files: FileList) {
-    const fd = new FormData();
-    fd.append("kind", "parcel_overview");
-    for (const f of Array.from(files).slice(0, 5)) {
-      const compressed = await compressImageFile(f);
-      fd.append("files", compressed, compressed.name);
-    }
-    const res = await fetch(`/api/parcels/${parcel.id}/attachments`, {
-      method: "POST",
-      body: fd,
-    });
-    if (res.ok) {
-      showToast("Đã thêm ảnh tổng thể", "success");
-      refreshParcel();
-    } else {
-      showToast("Không thể tải ảnh lên", "error");
-    }
-  }
-
   async function handleAddItemImage(itemId: string, files: FileList) {
     const fd = new FormData();
     fd.append("kind", "item_reference");
@@ -377,7 +358,7 @@ export function ParcelDetailView({
                 <div>
                   <div className="info-k">Người gửi</div>
                   <div className="info-v">
-                    {parcel.senderName || "—"}
+                    {formatSenderDisplay(parcel.senderName, parcel.senderUnit) || "—"}
                     {parcel.senderPhone ? ` · ${parcel.senderPhone}` : ""}
                   </div>
                 </div>
@@ -392,7 +373,7 @@ export function ParcelDetailView({
 
               {parcel.notes && (
                 <div style={{ paddingTop: 6, borderTop: "1px solid var(--border)" }}>
-                  <div className="info-k">Ghi chú kèm theo</div>
+                  <div className="info-k">Ghi chú nội bộ (không hiển thị trên trang QR)</div>
                   <div className="info-v" style={{ marginTop: 2 }}>{parcel.notes}</div>
                 </div>
               )}
@@ -475,42 +456,22 @@ export function ParcelDetailView({
             </div>
           </section>
 
-          {/* Overview Photos */}
-          {(parcel.overviewAttachments.length > 0 || isActive) && (
+          {/* Legacy Overview Photos (read-only if any exist) */}
+          {parcel.overviewAttachments.length > 0 && (
             <section className="card">
               <div className="card-header">
-                <h2>Ảnh tổng thể bưu kiện</h2>
-                {isActive && parcel.overviewAttachments.length < 5 && (
-                  <label className="btn btn-secondary btn-sm" style={{ cursor: "pointer" }}>
-                    <ImagePlus size={14} />
-                    <span>Thêm ảnh</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="sr-only"
-                      onChange={(e) => {
-                        if (e.target.files) handleAddOverviewImage(e.target.files);
-                        e.target.value = "";
-                      }}
-                    />
-                  </label>
-                )}
+                <h2>Ảnh tổng thể đã lưu (cũ)</h2>
               </div>
               <div className="card-body">
-                {parcel.overviewAttachments.length > 0 ? (
-                  <ThumbnailStrip
-                    size="md"
-                    items={parcel.overviewAttachments.map((a, i) => ({
-                      id: a.id,
-                      url: a.url,
-                      label: `Ảnh tổng thể ${i + 1}`,
-                    }))}
-                    onRemove={isActive ? handleDeleteAttachment : undefined}
-                  />
-                ) : (
-                  <p className="field-hint">Chưa có ảnh tổng thể phong bì/xấp hồ sơ.</p>
-                )}
+                <ThumbnailStrip
+                  size="md"
+                  items={parcel.overviewAttachments.map((a, i) => ({
+                    id: a.id,
+                    url: a.url,
+                    label: `Ảnh tổng thể ${i + 1}`,
+                  }))}
+                  onRemove={isActive ? handleDeleteAttachment : undefined}
+                />
               </div>
             </section>
           )}

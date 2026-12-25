@@ -46,6 +46,7 @@ export async function PATCH(
         overdue_days: number;
         title: string;
         sender_name: string;
+        sender_unit: string;
         sender_phone: string;
         sender_address: string;
         recipient_dept: string;
@@ -63,6 +64,7 @@ export async function PATCH(
   let body: {
     title?: string;
     senderName?: string;
+    senderUnit?: string;
     senderPhone?: string;
     senderAddress?: string;
     recipientDept?: string;
@@ -137,6 +139,7 @@ export async function PATCH(
       `UPDATE parcels
        SET title = ?,
            sender_name = ?,
+           sender_unit = ?,
            sender_phone = ?,
            sender_address = ?,
            recipient_dept = ?,
@@ -159,6 +162,9 @@ export async function PATCH(
       body.senderName !== undefined && isEditableContent
         ? body.senderName.trim()
         : existing.sender_name,
+      body.senderUnit !== undefined && isEditableContent
+        ? body.senderUnit.trim()
+        : existing.sender_unit,
       body.senderPhone !== undefined && isEditableContent
         ? body.senderPhone.trim()
         : existing.sender_phone,

@@ -15,11 +15,11 @@ interface ParcelPublicRow {
   code: string;
   title: string;
   sender_name: string;
+  sender_unit: string;
   recipient_dept: string;
   tracking_number: string;
   carrier: string;
   sent_at: string | null;
-  notes: string;
   status: "draft" | "in_transit" | "confirmed" | "partial" | "cancelled";
   confirmed_at: string | null;
   confirmed_by_name: string;
@@ -49,8 +49,8 @@ export async function GET(
   const db = getDb();
   const parcel = db
     .prepare(
-      `SELECT id, code, title, sender_name, recipient_dept, tracking_number, carrier,
-              sent_at, notes, status, confirmed_at, confirmed_by_name,
+      `SELECT id, code, title, sender_name, sender_unit, recipient_dept, tracking_number, carrier,
+              sent_at, status, confirmed_at, confirmed_by_name,
               confirmed_by_dept, confirm_method, created_at
        FROM parcels
        WHERE confirm_token = ?`
@@ -106,15 +106,14 @@ export async function GET(
 
   const attachments = db
     .prepare(
-      `SELECT id, parcel_item_id, kind, original_filename
+      `SELECT id, parcel_item_id, original_filename
        FROM attachments
-       WHERE parcel_id = ? AND kind IN ('parcel_overview', 'item_reference')
+       WHERE parcel_id = ? AND kind = 'item_reference'
        ORDER BY created_at ASC`
     )
     .all(parcel.id) as Array<{
     id: string;
     parcel_item_id: string | null;
-    kind: "parcel_overview" | "item_reference";
     original_filename: string;
   }>;
 
@@ -122,25 +121,17 @@ export async function GET(
     string,
     Array<{ id: string; originalFilename: string; url: string }>
   >();
-  const overviewAttachments: Array<{
-    id: string;
-    originalFilename: string;
-    url: string;
-  }> = [];
 
   for (const att of attachments) {
+    if (!att.parcel_item_id) continue;
     const entry = {
       id: att.id,
       originalFilename: att.original_filename,
       url: `/api/public/confirm/${encodeURIComponent(token)}/attachments/${att.id}`,
     };
-    if (att.kind === "parcel_overview") {
-      overviewAttachments.push(entry);
-    } else if (att.kind === "item_reference" && att.parcel_item_id) {
-      const list = itemAtts.get(att.parcel_item_id) || [];
-      list.push(entry);
-      itemAtts.set(att.parcel_item_id, list);
-    }
+    const list = itemAtts.get(att.parcel_item_id) || [];
+    list.push(entry);
+    itemAtts.set(att.parcel_item_id, list);
   }
 
   const resp: PublicConfirmResponse = {
@@ -149,14 +140,13 @@ export async function GET(
       code: parcel.code,
       title: parcel.title,
       senderName: parcel.sender_name,
+      senderUnit: parcel.sender_unit,
       recipientDept: parcel.recipient_dept,
       trackingNumber: parcel.tracking_number,
       carrier: parcel.carrier,
       sentAt: parcel.sent_at,
-      notes: parcel.notes,
       createdAt: parcel.created_at,
     },
-    overviewAttachments,
     items: items.map((it) => ({
       id: it.id,
       sortOrder: it.sort_order,

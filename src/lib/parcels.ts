@@ -153,6 +153,7 @@ interface RawParcelRow {
   code: string;
   title: string;
   sender_name: string;
+  sender_unit: string;
   sender_phone: string;
   sender_address: string;
   recipient_dept: string;
@@ -281,6 +282,7 @@ export function listParcels(filters: {
       code: row.code,
       title: row.title,
       senderName: row.sender_name,
+      senderUnit: row.sender_unit || "",
       recipientDept: row.recipient_dept,
       recipientContact: row.recipient_contact,
       status: row.status,
@@ -340,6 +342,7 @@ export function listParcels(filters: {
         p.title,
         p.trackingNumber,
         p.senderName,
+        p.senderUnit,
         p.recipientDept,
         p.recipientContact,
         p.confirmedByName,
@@ -464,6 +467,7 @@ export async function getParcelDetail(
     code: row.code,
     title: row.title,
     senderName: row.sender_name,
+    senderUnit: row.sender_unit || "",
     senderPhone: row.sender_phone,
     senderAddress: row.sender_address,
     recipientDept: row.recipient_dept,

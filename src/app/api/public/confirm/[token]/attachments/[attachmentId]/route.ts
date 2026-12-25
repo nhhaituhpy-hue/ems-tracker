@@ -34,7 +34,7 @@ export async function GET(
     .prepare(
       `SELECT storage_filename, mime_type
        FROM attachments
-       WHERE id = ? AND parcel_id = ? AND kind IN ('parcel_overview', 'item_reference')`
+       WHERE id = ? AND parcel_id = ? AND kind = 'item_reference'`
     )
     .get(attachmentId, parcel.id) as
     | { storage_filename: string; mime_type: string }

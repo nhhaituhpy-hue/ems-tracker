@@ -36,6 +36,7 @@ export async function POST(req: NextRequest) {
   let body: {
     title?: string;
     senderName?: string;
+    senderUnit?: string;
     senderPhone?: string;
     senderAddress?: string;
     recipientDept?: string;
@@ -103,16 +104,17 @@ export async function POST(req: NextRequest) {
     db.prepare(
       `INSERT INTO parcels (
          id, code, title,
-         sender_name, sender_phone, sender_address,
+         sender_name, sender_unit, sender_phone, sender_address,
          recipient_dept, recipient_contact, recipient_phone, recipient_address,
          notes, status, tracking_number, carrier, shipping_fee, sent_at,
          overdue_days, confirm_token, created_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       code,
       title,
       (body.senderName ?? settings.defaultSenderName ?? auth.user.displayName).trim(),
+      (body.senderUnit ?? settings.defaultSenderUnit ?? "").trim(),
       (body.senderPhone ?? settings.defaultSenderPhone ?? "").trim(),
       (body.senderAddress ?? settings.defaultSenderAddress ?? "").trim(),
       (body.recipientDept ?? settings.defaultRecipientDept ?? "Đội Hành chính Tổng hợp").trim(),
