@@ -270,6 +270,9 @@ export interface PublicConfirmDoneResponse {
   confirmedByName: string;
   confirmedByDept: string;
   confirmMethod: ConfirmMethod;
+  checkedCount?: number;
+  totalCount?: number;
+  webhookStatus?: "sent" | "failed" | "disabled";
 }
 
 export interface PublicConfirmCancelledResponse {

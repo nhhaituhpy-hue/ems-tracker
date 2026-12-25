@@ -392,14 +392,19 @@ export async function POST(
     }
   );
 
+  let webhookStatus: "sent" | "failed" | "disabled" = "disabled";
   try {
-    await dispatchWebhook(
+    const delivery = await dispatchWebhook(
       isComplete ? "parcel.confirmed" : "parcel.confirmed_partial",
       parcel.id,
       { requestUrl: req.url }
     );
+    if (delivery) {
+      webhookStatus = delivery.status === "success" ? "sent" : "failed";
+    }
   } catch {
     // Confirmation MUST succeed even if webhook target is unreachable
+    webhookStatus = "failed";
   }
 
   const resp: PublicConfirmResponse = {
@@ -410,6 +415,9 @@ export async function POST(
     confirmedByName,
     confirmedByDept: confirmedByDept || parcel.recipient_dept,
     confirmMethod: "qr",
+    checkedCount: checkedSet.size,
+    totalCount: items.length,
+    webhookStatus,
   };
   return NextResponse.json(resp, {
     headers: { "Cache-Control": "no-store" },

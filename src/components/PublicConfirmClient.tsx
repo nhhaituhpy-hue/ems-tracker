@@ -13,11 +13,11 @@ import {
 } from "lucide-react";
 import { compressImageFile } from "@/lib/client-image";
 import {
-  formatDateTimeVN,
   formatDateVN,
   formatSenderDisplay,
 } from "@/lib/format";
 import type { PublicConfirmResponse } from "@/lib/types";
+import { ConfirmResultCelebration } from "./ConfirmResultCelebration";
 import { ThumbnailStrip } from "./ThumbnailStrip";
 
 const STORAGE_NAME_KEY = "ems_tracker_last_confirmer_name";
@@ -59,6 +59,7 @@ export function PublicConfirmClient({ token }: { token: string }) {
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [justConfirmed, setJustConfirmed] = useState(false);
 
   const nameInputRef = useRef<HTMLInputElement>(null);
   const proofInputRef = useRef<HTMLInputElement>(null);
@@ -238,6 +239,7 @@ export function PublicConfirmClient({ token }: { token: string }) {
       }
 
       setConfirmModalOpen(false);
+      setJustConfirmed(true);
       setData(json as PublicConfirmResponse);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch {
@@ -301,94 +303,19 @@ export function PublicConfirmClient({ token }: { token: string }) {
   }
 
   if (data.state === "already_confirmed") {
-    const isFull = data.status === "confirmed";
     return (
-      <main className="confirm-shell" style={{ paddingBottom: 48 }}>
-        <div className="confirm-container">
-          <div className="confirm-receipt">
-            <div className={`confirm-receipt-icon ${isFull ? "ok" : "warn"}`}>
-              {isFull ? (
-                <CheckCircle2 size={28} />
-              ) : (
-                <AlertTriangle size={28} />
-              )}
-            </div>
-            <h1 style={{ fontSize: "1.32rem", marginBottom: 6 }}>
-              {isFull ? "Đã xác nhận nhận đủ" : "Đã ghi nhận nhận thiếu"}
-            </h1>
-            <p
-              className="secondary"
-              style={{ fontSize: "0.9rem", marginBottom: 18 }}
-            >
-              Cảm ơn bạn! Mã QR của hồ sơ{" "}
-              <span className="mono">{data.code}</span> đã hoàn tất xác nhận và
-              đã được khóa bảo mật.
-            </p>
-
-            <div
-              style={{
-                borderTop: "1px solid var(--border)",
-                paddingTop: 14,
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
-                fontSize: "0.88rem",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: 10,
-                }}
-              >
-                <span className="muted">Người xác nhận</span>
-                <span style={{ fontWeight: 500 }}>{data.confirmedByName}</span>
-              </div>
-              {data.confirmedByDept && (
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    gap: 10,
-                  }}
-                >
-                  <span className="muted">Đơn vị</span>
-                  <span>{data.confirmedByDept}</span>
-                </div>
-              )}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: 10,
-                }}
-              >
-                <span className="muted">Thời gian</span>
-                <span>{formatDateTimeVN(data.confirmedAt)}</span>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: 10,
-                }}
-              >
-                <span className="muted">Phương thức</span>
-                <span>
-                  {data.confirmMethod === "qr"
-                    ? "Quét mã QR"
-                    : "Xác nhận thủ công"}
-                </span>
-              </div>
-            </div>
-          </div>
-          <p className="field-hint" style={{ textAlign: "center" }}>
-            EMS Tracker · Toàn bộ danh mục và ảnh tài liệu đã được ẩn sau khi
-            xác nhận.
-          </p>
-        </div>
-      </main>
+      <ConfirmResultCelebration
+        status={data.status}
+        justConfirmed={justConfirmed}
+        code={data.code}
+        confirmedByName={data.confirmedByName}
+        confirmedByDept={data.confirmedByDept}
+        confirmedAt={data.confirmedAt}
+        confirmMethod={data.confirmMethod}
+        checkedCount={data.checkedCount}
+        totalCount={data.totalCount}
+        webhookStatus={data.webhookStatus}
+      />
     );
   }
 

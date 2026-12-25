@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { getDb } from "./db";
-import { formatDateTimeVN } from "./format";
+import { formatDateTimeVN, formatSenderDisplay } from "./format";
 import { buildTrackingUrl, computeElapsedDays } from "./parcels";
 import { getSettings, resolveAppBaseUrl } from "./settings";
 import type { WebhookDeliveryDTO, WebhookEventType } from "./types";
@@ -46,6 +46,8 @@ function buildSummaryText(
 
   const checkedCount = items.filter((i) => i.is_checked === 1).length;
   const totalCount = items.length;
+  const senderDisplay = formatSenderDisplay(parcel.sender_name, parcel.sender_unit);
+  const senderLine = senderDisplay ? `\nGửi từ: ${senderDisplay}` : "";
   const trackingPart = parcel.tracking_number
     ? `Mã vận đơn: ${parcel.tracking_number}`
     : "Chưa có mã vận đơn";
@@ -57,10 +59,15 @@ function buildSummaryText(
     case "parcel.shipped":
       return `🚚 Đã gửi bưu kiện ${parcel.code} — ${parcel.title}. ${trackingPart}.${detailLink}`;
     case "parcel.confirmed":
-      return `✅ ${parcel.confirmed_by_name || "Người nhận"} (${parcel.confirmed_by_dept || parcel.recipient_dept}) đã xác nhận NHẬN ĐỦ bưu kiện ${parcel.code} — ${parcel.title} (${checkedCount}/${totalCount} mục) lúc ${formatDateTimeVN(parcel.confirmed_at)}.${detailLink}`;
+      return `✅ NHẬN ĐỦ: ${parcel.confirmed_by_name || "Người nhận"} (${parcel.confirmed_by_dept || parcel.recipient_dept}) đã xác nhận nhận đủ bưu kiện ${parcel.code} — ${parcel.title} (${checkedCount}/${totalCount} mục) lúc ${formatDateTimeVN(parcel.confirmed_at)}.${senderLine}${detailLink}`;
     case "parcel.confirmed_partial": {
-      const note = parcel.confirm_note ? `\nGhi chú: ${parcel.confirm_note}` : "";
-      return `⚠️ CẢNH BÁO NHẬN THIẾU: ${parcel.confirmed_by_name || "Người nhận"} báo bưu kiện ${parcel.code} — ${parcel.title} chỉ có ${checkedCount}/${totalCount} mục lúc ${formatDateTimeVN(parcel.confirmed_at)}.${note}${detailLink}`;
+      const missingItems = items.filter((i) => i.is_checked !== 1);
+      const missingTitles = missingItems
+        .map((i) => (i.quantity > 1 ? `${i.title} (SL: ${i.quantity})` : i.title))
+        .join(", ");
+      const missingLine = missingTitles ? `\nMục còn thiếu: ${missingTitles}` : "";
+      const noteLine = parcel.confirm_note ? `\nGhi chú: ${parcel.confirm_note}` : "";
+      return `⚠️ BÁO NHẬN THIẾU (Cần bổ sung ngay): ${parcel.confirmed_by_name || "Người nhận"} (${parcel.confirmed_by_dept || parcel.recipient_dept}) báo bưu kiện ${parcel.code} — ${parcel.title} chỉ có ${checkedCount}/${totalCount} mục lúc ${formatDateTimeVN(parcel.confirmed_at)}.${senderLine}${missingLine}${noteLine}${detailLink}`;
     }
     case "parcel.overdue":
       return `⏰ Bưu kiện ${parcel.code} — ${parcel.title} (${trackingPart}) đã gửi ${elapsedDays} ngày (ngưỡng ${parcel.overdue_days} ngày) nhưng chưa có xác nhận từ ${parcel.recipient_dept}.${detailLink}`;
@@ -219,6 +226,7 @@ export async function dispatchWebhook(
 
   if (parcel) {
     const checkedCount = items.filter((i) => i.is_checked === 1).length;
+    const missingItems = items.filter((i) => i.is_checked !== 1);
     payload.parcel = {
       id: parcel.id,
       code: parcel.code,
@@ -226,6 +234,7 @@ export async function dispatchWebhook(
       status: parcel.status,
       sender_name: parcel.sender_name,
       sender_unit: parcel.sender_unit,
+      sender_display: formatSenderDisplay(parcel.sender_name, parcel.sender_unit),
       recipient_dept: parcel.recipient_dept,
       tracking_number: parcel.tracking_number,
       carrier: parcel.carrier,
@@ -244,6 +253,13 @@ export async function dispatchWebhook(
     };
 
     if (eventType === "parcel.confirmed" || eventType === "parcel.confirmed_partial") {
+      const proofRow = db
+        .prepare(
+          "SELECT COUNT(*) AS cnt FROM attachments WHERE parcel_id = ? AND kind = 'confirm_proof'"
+        )
+        .get(parcel.id) as { cnt: number } | undefined;
+      const proofCount = Number(proofRow?.cnt ?? 0);
+
       payload.confirmation = {
         method: parcel.confirm_method || "qr",
         confirmed_at: parcel.confirmed_at,
@@ -251,14 +267,29 @@ export async function dispatchWebhook(
         confirmed_by_dept: parcel.confirmed_by_dept,
         note: parcel.confirm_note,
         is_complete: checkedCount === items.length,
+        checked_count: checkedCount,
+        total_count: items.length,
+        missing_count: missingItems.length,
+        missing_items: missingItems.map((it) => ({
+          title: it.title,
+          quantity: it.quantity,
+        })),
+        proof_count: proofCount,
+        action_needed:
+          checkedCount < items.length ? "supplement_missing_items" : "none",
       };
     }
   } else if (isTest) {
+    const sampleSenderName = settings.defaultSenderName || "Nguyễn Hoàng Hải";
+    const sampleSenderUnit = settings.defaultSenderUnit || "Đài Tuy Hòa";
     payload.parcel = {
       id: "test-parcel-id",
       code: "EMS-TEST-0001",
       title: "Hồ sơ kiểm tra tích hợp Webhook",
       status: "confirmed",
+      sender_name: sampleSenderName,
+      sender_unit: sampleSenderUnit,
+      sender_display: formatSenderDisplay(sampleSenderName, sampleSenderUnit),
       recipient_dept: settings.defaultRecipientDept,
       tracking_number: "EE000000000VN",
       item_count: 2,
