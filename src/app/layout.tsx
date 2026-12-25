@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, IBM_Plex_Mono } from "next/font/google";
 import { NavigationProgress } from "@/components/NavigationProgress";
 import { ToastProvider } from "@/components/ToastProvider";
@@ -25,6 +25,31 @@ export const metadata: Metadata = {
   title: "EMS Tracker — Quản lý bưu kiện & Xác nhận QR",
   description:
     "Hệ thống theo dõi bưu kiện EMS gửi Đội Hành chính Tổng hợp với mã QR xác nhận một lần và thông báo webhook tự động.",
+  applicationName: "EMS Tracker",
+  appleWebApp: {
+    capable: true,
+    title: "EMS Tracker",
+    statusBarStyle: "default",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      {
+        url: "/icons/apple-touch-icon.png",
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0f766e",
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({
