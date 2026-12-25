@@ -1,0 +1,292 @@
+/* ==================== PRINT SLIPS & ENVELOPE LABELS ==================== */
+.print-page-wrap {
+  min-height: 100vh;
+  background: var(--bg);
+  padding: 20px 16px 48px;
+}
+
+.print-toolbar {
+  max-width: 820px;
+  margin: 0 auto 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow-xs);
+}
+
+.print-sheet-stage {
+  display: flex;
+  justify-content: center;
+}
+
+.print-sheet {
+  background: #ffffff;
+  color: #111111;
+  border: 1px solid #d4d4cf;
+  box-shadow: var(--shadow-sm);
+  position: relative;
+}
+
+/* A6 slip (105 x 148 mm) */
+.print-sheet.format-a6 {
+  width: 105mm;
+  min-height: 148mm;
+  padding: 9mm 8mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* Quarter A4 cut guide (positioned top-left inside A4 canvas) */
+.print-sheet.format-quarter-a4 {
+  width: 210mm;
+  height: 297mm;
+  padding: 0;
+  background: #fff;
+}
+
+.quarter-a4-cell {
+  width: 105mm;
+  height: 148.5mm;
+  padding: 9mm 8mm;
+  border-right: 1px dashed #999;
+  border-bottom: 1px dashed #999;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* Envelope label (landscape 160 x 95 mm) */
+.print-sheet.format-label {
+  width: 165mm;
+  min-height: 92mm;
+  padding: 8mm 10mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.slip-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  border-bottom: 1px solid #18181b;
+  padding-bottom: 6px;
+  margin-bottom: 10px;
+}
+
+.slip-brand {
+  font-size: 9pt;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.slip-code {
+  font-family: var(--font-mono);
+  font-size: 10pt;
+  font-weight: 500;
+}
+
+.slip-title {
+  font-size: 11.5pt;
+  font-weight: 500;
+  line-height: 1.3;
+  margin-bottom: 6px;
+}
+
+.slip-meta {
+  font-size: 8.5pt;
+  color: #3f3f46;
+  line-height: 1.45;
+}
+
+.slip-qr-wrap {
+  margin: 10px auto 8px;
+  padding: 6px;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  width: 48mm;
+  height: 48mm;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.slip-qr-wrap svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.slip-instruction {
+  text-align: center;
+  font-size: 8.5pt;
+  line-height: 1.45;
+  color: #18181b;
+  background: #f4f4f2;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.slip-items {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed #bdbdb6;
+  font-size: 7.8pt;
+  color: #27272a;
+}
+
+.slip-items li {
+  margin-bottom: 2px;
+}
+
+.slip-footer {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #e4e4e7;
+  font-size: 7.2pt;
+  color: #71717a;
+  display: flex;
+  justify-content: space-between;
+}
+
+.label-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 8mm;
+  margin-top: 6mm;
+  flex: 1;
+}
+
+.label-box-title {
+  font-size: 8pt;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #52525b;
+  margin-bottom: 3mm;
+}
+
+.label-recipient-box {
+  border: 1.5px solid #18181b;
+  border-radius: 6px;
+  padding: 5mm;
+}
+
+.label-recipient-name {
+  font-size: 13pt;
+  font-weight: 600;
+  margin-bottom: 2mm;
+}
+
+.label-text {
+  font-size: 9.5pt;
+  line-height: 1.5;
+  color: #18181b;
+}
+
+@media print {
+  @page {
+    margin: 0;
+  }
+  html,
+  body {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .print-toolbar,
+  .no-print {
+    display: none !important;
+  }
+  .print-page-wrap {
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  .print-sheet {
+    border: 0 !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+  }
+  .print-sheet.format-a6 {
+    width: 105mm;
+    min-height: 148mm;
+  }
+  .print-sheet.format-quarter-a4 {
+    width: 210mm;
+    height: 297mm;
+  }
+  .print-sheet.format-label {
+    width: 165mm;
+    min-height: 92mm;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .page-container {
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .logbook-page {
+    padding: 12mm !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+  .logbook-print-header {
+    border-bottom: 1.5px solid #18181b;
+    padding-bottom: 8px;
+    margin-bottom: 14px;
+  }
+  .logbook-print-title {
+    font-size: 13pt;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: #111;
+  }
+  .logbook-print-sub {
+    font-size: 8.5pt;
+    color: #3f3f46;
+    margin-top: 3px;
+  }
+  .logbook-day-card {
+    border: 1px solid #18181b !important;
+    box-shadow: none !important;
+    border-radius: 4px !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .logbook-day-header {
+    background: #f4f4f2 !important;
+    border-bottom: 1px solid #18181b !important;
+    padding: 7px 12px !important;
+  }
+  .logbook-unit-header {
+    background: #fafaf8 !important;
+    border-bottom: 1px solid #a1a1aa !important;
+    padding: 5px 12px !important;
+  }
+  .logbook-parcel-row {
+    padding: 7px 12px !important;
+    border-bottom: 1px solid #d4d4d8 !important;
+  }
+  .logbook-parcel-title {
+    color: #111 !important;
+    text-decoration: none !important;
+  }
+  .logbook-item-chip {
+    border-color: #a1a1aa !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+  .logbook-item-chip.checked {
+    font-weight: 500;
+  }
+}

@@ -1,2 +1,90 @@
-# ems-tracker
-Hệ thống quản lý bưu kiện EMS &amp; xác nhận nhận hồ sơ qua mã QR dùng 1 lần
+# EMS Tracker
+
+Hệ thống web gọn nhẹ giúp theo dõi bưu kiện EMS gửi **Đội Hành chính Tổng hợp**, kèm **mã QR xác nhận dùng một lần** (không cần cài app hay đăng nhập cho người nhận), ảnh thumbnail trực quan (chạm để phóng to), nhắc quá hạn và Webhook tích hợp **n8n → Zalo Bot**.
+
+## Tính năng chính
+
+- **Tạo bưu kiện & sinh mã QR 1 lần:** Hỗ trợ áp dụng **Mẫu checklist** có sẵn, nhập danh mục hồ sơ kèm số lượng, gắn **ảnh thumbnail nhỏ** cho từng đầu mục và ảnh tổng thể (kéo thả, chụp camera hoặc dán `Ctrl+V`). Ảnh tự nén WebP/JPEG trên trình duyệt để mở cực nhanh trên 4G trong Zalo.
+- **Cập nhật mã vận đơn EMS & Quét mã vạch:** Sau khi gửi bưu điện, nhập mã vận đơn (hoặc bấm **Quét** bằng camera sau trên điện thoại) kèm cước phí và ảnh hóa đơn EMS; liên kết mở thẳng trang tra cứu hành trình `ems.com.vn`.
+- **In phiếu kẹp hồ sơ & nhãn phong bì:** In chuẩn khổ **A6**, **1/4 tờ A4** (có đường cắt) hoặc **nhãn dán ngoài phong bì**.
+- **Trang xác nhận QR tối ưu cho Zalo (`/c/[token]`):**
+  - Giao diện di động siêu gọn: mỗi dòng chỉ hiển thị checkbox + tên đầu mục + thumbnail `44×44px` (chạm mở **Lightbox** xem phóng to).
+  - Nút **"Nhận đủ hết"** để tick nhanh, tự động nhớ tên người nhận bằng `localStorage`.
+  - Xử lý **Nhận thiếu / Hư hỏng**: yêu cầu ghi chú lý do + tùy chọn chụp tối đa 3 ảnh minh chứng.
+  - **Khóa bảo mật sau khi Submit:** Mã QR lập tức hết hiệu lực; quét lại chỉ hiện biên nhận xác nhận, toàn bộ danh mục và ảnh tài liệu đều bị ẩn/khóa (`410 Gone`).
+- **Xác nhận thủ công & tạo lại mã QR:** Hỗ trợ đóng bưu kiện khi xác nhận qua điện thoại hoặc cấp lại mã QR mới nếu làm rách phiếu in.
+- **Cảnh báo quá hạn tự động:** Tự kiểm tra mỗi 15 phút (hoặc gọi `POST /api/cron/check-overdue`) và bắn webhook `parcel.overdue` một lần duy nhất cho mỗi bưu kiện quá N ngày làm việc.
+- **Webhook cho n8n / Zalo Bot:** Cấu hình URL, Secret, chọn sự kiện, nút **Gửi thử Webhook**, **Nhật ký gửi** và nút **Gửi lại (Retry)** trong `/settings`. Có chữ ký `X-Webhook-Signature` (HMAC-SHA256).
+- **Xuất báo cáo Excel (`.xlsx`) & CSV (UTF-8):** Theo đúng bộ lọc tìm kiếm hiện tại.
+- **Khởi tạo Admin an toàn (`/setup`):** Tự động khóa vĩnh viễn sau khi tạo tài khoản Admin đầu tiên (có thể thêm `SETUP_SECRET`).
+
+## Triển khai nhanh bằng Docker Compose (VPS `ems.cnsvn.com`)
+
+```bash
+git clone https://github.com/nhhaituhpy-hue/ems-tracker.git
+cd ems-tracker
+cp .env.example .env
+# Chỉnh sửa APP_URL=https://ems.cnsvn.com và đặt SETUP_SECRET trong .env
+docker compose up -d --build
+```
+
+Sau khi container chạy, mở `https://ems.cnsvn.com/setup` để tạo tài khoản quản trị đầu tiên.
+
+> **Lưu ý về HTTPS:** Bắt buộc chạy qua HTTPS để trình duyệt trên điện thoại cho phép mở camera quét mã vạch EMS.
+
+### Ví dụ cấu hình Caddy Reverse Proxy
+
+```caddy
+ems.cnsvn.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+### Ví dụ cấu hình Nginx Reverse Proxy
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name ems.cnsvn.com;
+
+    client_max_body_size 15m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+## Sao lưu dữ liệu (Backup)
+
+Toàn bộ SQLite database (`ems-tracker.db`) và ảnh đính kèm (`uploads/`) đều nằm trong Docker volume `ems_data` (`/data`):
+
+```bash
+docker run --rm -v ems-tracker_ems_data:/data -v $(pwd):/backup alpine \
+  tar czf /backup/ems-backup-$(date +%F).tar.gz -C /data .
+```
+
+## Tích hợp Webhook với n8n → Zalo Bot
+
+Hệ thống gửi `POST` JSON tới Webhook URL cấu hình trong `/settings` với các header:
+
+- `X-Webhook-Event`: `parcel.confirmed` | `parcel.confirmed_partial` | `parcel.overdue` | `parcel.shipped` | `parcel.created` | `parcel.cancelled` | `webhook.test`
+- `X-Webhook-Delivery`: UUID lượt gửi
+- `X-Webhook-Timestamp`: Unix timestamp (giây)
+- `X-Webhook-Secret`: giá trị Secret đã cấu hình (nếu có)
+- `X-Webhook-Signature`: `sha256=<HMAC_SHA256(secret, timestamp + "." + rawBody)>`
+
+Mỗi payload luôn có sẵn trường **`summary_text`** bằng tiếng Việt để n8n chuyển thẳng tới Zalo Bot.
+
+## Phát triển local
+
+```bash
+npm install
+npm run dev
+# Mở http://localhost:3000/setup
+```
