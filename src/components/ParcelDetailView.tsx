@@ -11,6 +11,8 @@ import {
   Download,
   ExternalLink,
   ImagePlus,
+  Pencil,
+  Plus,
   Printer,
   RefreshCw,
   ShieldCheck,
@@ -60,6 +62,18 @@ export function ParcelDetailView({
   const [manualNote, setManualNote] = useState("");
   const [manualNotify, setManualNotify] = useState(true);
   const [savingManual, setSavingManual] = useState(false);
+
+  const [editModal, setEditModal] = useState(false);
+  const [editTitle, setEditTitle] = useState(parcel.title);
+  const [editSenderName, setEditSenderName] = useState(parcel.senderName);
+  const [editSenderUnit, setEditSenderUnit] = useState(parcel.senderUnit);
+  const [editRecipientDept, setEditRecipientDept] = useState(parcel.recipientDept);
+  const [editOverdueDays, setEditOverdueDays] = useState(parcel.overdueDays);
+  const [editNotes, setEditNotes] = useState(parcel.notes);
+  const [editItems, setEditItems] = useState<
+    Array<{ id?: string; localKey: string; title: string; quantity: number; note: string }>
+  >([]);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const isActive = parcel.status === "draft" || parcel.status === "in_transit";
 
@@ -140,6 +154,76 @@ export function ParcelDetailView({
       showToast("Đã cập nhật thông tin vận đơn", "success");
     } finally {
       setSavingTracking(false);
+    }
+  }
+
+  function openEditModal() {
+    setEditTitle(parcel.title);
+    setEditSenderName(parcel.senderName);
+    setEditSenderUnit(parcel.senderUnit);
+    setEditRecipientDept(parcel.recipientDept);
+    setEditOverdueDays(parcel.overdueDays);
+    setEditNotes(parcel.notes);
+    setEditItems(
+      parcel.items.map((it) => ({
+        id: it.id,
+        localKey: it.id,
+        title: it.title,
+        quantity: it.quantity,
+        note: it.note,
+      }))
+    );
+    setEditModal(true);
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmedTitle = editTitle.trim();
+    const validItems = editItems
+      .map((it) => ({
+        id: it.id,
+        title: it.title.trim(),
+        quantity: Math.max(1, Math.min(999, Math.round(Number(it.quantity) || 1))),
+        note: it.note.trim(),
+      }))
+      .filter((it) => it.title.length > 0);
+
+    if (!trimmedTitle) {
+      showToast("Vui lòng nhập tên hồ sơ / nội dung chính.", "error");
+      return;
+    }
+    if (validItems.length === 0) {
+      showToast("Cần ít nhất 1 đầu mục tài liệu.", "error");
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`/api/parcels/${parcel.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: trimmedTitle,
+          senderName: editSenderName.trim(),
+          senderUnit: editSenderUnit.trim(),
+          recipientDept: editRecipientDept.trim() || "Đội Hành chính Tổng hợp",
+          overdueDays: Math.max(1, Math.min(90, Math.round(Number(editOverdueDays) || 3))),
+          notes: editNotes.trim(),
+          items: validItems,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không thể cập nhật thông tin hồ sơ.", "error");
+        return;
+      }
+      setParcel(data.parcel);
+      setEditModal(false);
+      showToast("Đã cập nhật thông tin hồ sơ", "success");
+    } catch {
+      showToast("Lỗi kết nối máy chủ.", "error");
+    } finally {
+      setSavingEdit(false);
     }
   }
 
@@ -261,7 +345,7 @@ export function ParcelDetailView({
             <span>Danh sách bưu kiện</span>
           </Link>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <h1>{parcel.title}</h1>
+            <h1 style={{ overflowWrap: "break-word" }}>{parcel.title}</h1>
             <StatusBadge
               status={parcel.status}
               isOverdue={parcel.isOverdue}
@@ -275,6 +359,17 @@ export function ParcelDetailView({
         </div>
 
         <div className="header-btn-group">
+          {isActive && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={openEditModal}
+            >
+              <Pencil size={15} />
+              <span>Sửa hồ sơ</span>
+            </button>
+          )}
+
           <Link href={`/parcels/${parcel.id}/print`} className="btn btn-secondary">
             <Printer size={15} />
             <span>In phiếu QR</span>
@@ -335,7 +430,9 @@ export function ParcelDetailView({
               <div className="info-kv">
                 <div>
                   <div className="info-k">Mã vận đơn</div>
-                  <div className="info-v mono">{parcel.trackingNumber || "Chưa nhập"}</div>
+                  <div className={parcel.trackingNumber ? "info-v mono" : "info-v muted"}>
+                    {parcel.trackingNumber || "Chưa nhập"}
+                  </div>
                 </div>
                 <div>
                   <div className="info-k">Đơn vị / Cước phí</div>
@@ -866,6 +963,249 @@ export function ParcelDetailView({
                   disabled={savingManual}
                 >
                   {savingManual ? "Đang xác nhận…" : "Hoàn tất xác nhận"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {editModal && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sửa thông tin hồ sơ"
+          onClick={() => {
+            if (!savingEdit) setEditModal(false);
+          }}
+        >
+          <div className="modal-card wide" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3>Sửa thông tin hồ sơ</h3>
+                <div className="field-hint">
+                  Mã QR hiện tại vẫn được giữ nguyên sau khi lưu.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon-sm"
+                aria-label="Đóng"
+                disabled={savingEdit}
+                onClick={() => setEditModal(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form
+              onSubmit={handleSaveEdit}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                const target = e.target as HTMLElement | null;
+                if (
+                  e.nativeEvent.isComposing ||
+                  (target instanceof HTMLInputElement &&
+                    target.type !== "submit" &&
+                    target.type !== "button")
+                ) {
+                  e.preventDefault();
+                }
+              }}
+            >
+              <div className="modal-body">
+                <div className="form-grid">
+                  <div className="field col-span-2">
+                    <label className="field-label" htmlFor="ed-title">
+                      Tên hồ sơ / Nội dung chính *
+                    </label>
+                    <input
+                      id="ed-title"
+                      type="text"
+                      className="input"
+                      required
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      placeholder="VD: Hồ sơ thanh toán mua BĐHĐ Quý 1"
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor="ed-sname">
+                      Người gửi
+                    </label>
+                    <input
+                      id="ed-sname"
+                      type="text"
+                      className="input"
+                      value={editSenderName}
+                      onChange={(e) => setEditSenderName(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor="ed-sunit">
+                      Đơn vị gửi
+                    </label>
+                    <input
+                      id="ed-sunit"
+                      type="text"
+                      className="input"
+                      value={editSenderUnit}
+                      onChange={(e) => setEditSenderUnit(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor="ed-rdept">
+                      Đơn vị nhận
+                    </label>
+                    <input
+                      id="ed-rdept"
+                      type="text"
+                      className="input"
+                      value={editRecipientDept}
+                      onChange={(e) => setEditRecipientDept(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor="ed-overdue">
+                      Ngưỡng nhắc quá hạn (ngày)
+                    </label>
+                    <input
+                      id="ed-overdue"
+                      type="number"
+                      min={1}
+                      max={90}
+                      className="input"
+                      value={editOverdueDays}
+                      onChange={(e) => setEditOverdueDays(Number(e.target.value) || 3)}
+                    />
+                  </div>
+                  <div className="field col-span-2">
+                    <label className="field-label" htmlFor="ed-notes">
+                      Ghi chú nội bộ
+                    </label>
+                    <textarea
+                      id="ed-notes"
+                      className="textarea"
+                      style={{ minHeight: 64 }}
+                      value={editNotes}
+                      onChange={(e) => setEditNotes(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="field" style={{ marginTop: 4 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                    }}
+                  >
+                    <div>
+                      <span className="field-label">Danh mục đầu mục</span>
+                      <div className="field-hint">
+                        Ảnh thumbnail đã gắn cho các đầu mục cũ sẽ được giữ nguyên.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() =>
+                        setEditItems((prev) => [
+                          ...prev,
+                          {
+                            localKey: crypto.randomUUID(),
+                            title: "",
+                            quantity: 1,
+                            note: "",
+                          },
+                        ])
+                      }
+                    >
+                      <Plus size={14} />
+                      <span>Thêm dòng</span>
+                    </button>
+                  </div>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 6 }}>
+                    {editItems.map((it, idx) => (
+                      <div
+                        key={it.localKey}
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "minmax(0, 1fr) 72px auto",
+                          gap: 8,
+                          alignItems: "center",
+                        }}
+                      >
+                        <input
+                          type="text"
+                          className="input"
+                          style={{ height: 36 }}
+                          placeholder={`Đầu mục ${idx + 1}`}
+                          value={it.title}
+                          onChange={(e) =>
+                            setEditItems((prev) =>
+                              prev.map((row) =>
+                                row.localKey === it.localKey
+                                  ? { ...row, title: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          max={999}
+                          className="input"
+                          style={{ height: 36, textAlign: "center" }}
+                          aria-label="Số lượng"
+                          value={it.quantity}
+                          onChange={(e) =>
+                            setEditItems((prev) =>
+                              prev.map((row) =>
+                                row.localKey === it.localKey
+                                  ? { ...row, quantity: Math.max(1, Number(e.target.value) || 1) }
+                                  : row
+                              )
+                            )
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon-sm"
+                          aria-label="Xóa dòng"
+                          disabled={editItems.length === 1}
+                          onClick={() =>
+                            setEditItems((prev) =>
+                              prev.filter((row) => row.localKey !== it.localKey)
+                            )
+                          }
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={savingEdit}
+                  onClick={() => setEditModal(false)}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={savingEdit}
+                >
+                  {savingEdit ? "Đang lưu…" : "Lưu thay đổi"}
                 </button>
               </div>
             </form>

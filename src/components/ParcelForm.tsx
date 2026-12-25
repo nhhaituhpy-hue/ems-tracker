@@ -230,7 +230,21 @@ export function ParcelForm({
   }
 
   return (
-    <form onSubmit={handleSubmit}>
+    <form
+      onSubmit={handleSubmit}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter") return;
+        const target = e.target as HTMLElement | null;
+        if (
+          e.nativeEvent.isComposing ||
+          (target instanceof HTMLInputElement &&
+            target.type !== "submit" &&
+            target.type !== "button")
+        ) {
+          e.preventDefault();
+        }
+      }}
+    >
       <div className="page-header">
         <div>
           <Link
