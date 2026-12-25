@@ -53,7 +53,7 @@ function SlipContent({
         />
 
         <div className="slip-instruction">
-          Vui lòng quét mã bằng <strong>Zalo</strong> hoặc <strong>Camera điện thoại</strong> để xác nhận đã nhận hồ sơ. Không cần đăng nhập.
+          Anh/chị đội HC-TH nhận được bưu kiện này, dành 1 phút quét mã QR bằng <strong>Zalo</strong> hoặc <strong>Camera điện thoại</strong> để xác nhận đã nhận hồ sơ giúp em ạ! Em xin cảm ơn!
         </div>
 
         {showItems && (
