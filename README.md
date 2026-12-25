@@ -12,6 +12,7 @@ Hệ thống web gọn nhẹ giúp theo dõi bưu kiện EMS gửi **Đội Hàn
   - Nút **"Nhận đủ hết"** để tick nhanh, tự động nhớ tên người nhận bằng `localStorage`.
   - Xử lý **Nhận thiếu / Hư hỏng**: yêu cầu ghi chú lý do + tùy chọn chụp tối đa 3 ảnh minh chứng.
   - **Khóa bảo mật sau khi Submit:** Mã QR lập tức hết hiệu lực; quét lại chỉ hiện biên nhận xác nhận, toàn bộ danh mục và ảnh tài liệu đều bị ẩn/khóa (`410 Gone`).
+- **Link trạng thái công khai (`/s/[token]`):** Mỗi bưu kiện có một mã token ngẫu nhiên riêng; tin Zalo/Webhook gửi kèm link `https://<APP_URL>/s/<token>` để ai bấm vào cũng xem được trạng thái, danh mục hồ sơ và người xác nhận mà không cần đăng nhập (chỉ xem, không hiển thị ảnh/điện thoại/địa chỉ).
 - **Xác nhận thủ công & tạo lại mã QR:** Hỗ trợ đóng bưu kiện khi xác nhận qua điện thoại hoặc cấp lại mã QR mới nếu làm rách phiếu in.
 - **Cảnh báo quá hạn tự động:** Tự kiểm tra mỗi 15 phút (hoặc gọi `POST /api/cron/check-overdue`) và bắn webhook `parcel.overdue` một lần duy nhất cho mỗi bưu kiện quá N ngày làm việc.
 - **Webhook cho n8n / Zalo Bot:** Cấu hình URL, Secret, chọn sự kiện, nút **Gửi thử Webhook**, **Nhật ký gửi** và nút **Gửi lại (Retry)** trong `/settings`. Có chữ ký `X-Webhook-Signature` (HMAC-SHA256).

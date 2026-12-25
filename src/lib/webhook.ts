@@ -9,6 +9,7 @@ interface ParcelWebhookRow {
   id: string;
   code: string;
   title: string;
+  status_token: string;
   sender_name: string;
   sender_unit: string;
   recipient_dept: string;
@@ -51,7 +52,9 @@ function buildSummaryText(
   const trackingPart = parcel.tracking_number
     ? `Mã vận đơn: ${parcel.tracking_number}`
     : "Chưa có mã vận đơn";
-  const detailLink = appUrl ? `\nXem chi tiết: ${appUrl}/parcels/${parcel.id}` : "";
+  const detailLink = appUrl
+    ? `\nXem chi tiết: ${appUrl}${parcel.status_token ? `/s/${parcel.status_token}` : `/parcels/${parcel.id}`}`
+    : "";
 
   switch (eventType) {
     case "parcel.created":
@@ -195,7 +198,7 @@ export async function dispatchWebhook(
     parcel =
       (db
         .prepare(
-          `SELECT id, code, title, sender_name, sender_unit, recipient_dept, tracking_number, carrier,
+          `SELECT id, code, title, status_token, sender_name, sender_unit, recipient_dept, tracking_number, carrier,
                   sent_at, status, overdue_days, confirmed_at, confirmed_by_name,
                   confirmed_by_dept, confirm_method, confirm_note
            FROM parcels WHERE id = ?`
@@ -244,7 +247,9 @@ export async function dispatchWebhook(
       elapsed_days: elapsedDays,
       item_count: items.length,
       checked_count: checkedCount,
-      detail_url: appUrl ? `${appUrl}/parcels/${parcel.id}` : null,
+      detail_url: appUrl
+        ? `${appUrl}${parcel.status_token ? `/s/${parcel.status_token}` : `/parcels/${parcel.id}`}`
+        : null,
       items: items.map((it) => ({
         title: it.title,
         quantity: it.quantity,

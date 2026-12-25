@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db";
 import {
   generateConfirmToken,
   generateParcelCode,
+  generateStatusToken,
   getParcelDetail,
   listParcels,
   logParcelEvent,
@@ -94,6 +95,7 @@ export async function POST(req: NextRequest) {
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
   const confirmToken = generateConfirmToken();
+  const statusToken = generateStatusToken();
   const trackingNumber = (body.trackingNumber || "").trim().toUpperCase();
   const hasTracking = trackingNumber.length > 0;
   const status = hasTracking ? "in_transit" : "draft";
@@ -113,8 +115,8 @@ export async function POST(req: NextRequest) {
          sender_name, sender_unit, sender_phone, sender_address,
          recipient_dept, recipient_contact, recipient_phone, recipient_address,
          notes, status, tracking_number, carrier, shipping_fee, sent_at,
-         overdue_days, confirm_token, created_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         overdue_days, confirm_token, status_token, created_by, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       code,
@@ -137,6 +139,7 @@ export async function POST(req: NextRequest) {
       sentAt,
       overdueDays,
       confirmToken,
+      statusToken,
       auth.user.id,
       now,
       now

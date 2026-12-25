@@ -284,3 +284,30 @@ export type PublicConfirmResponse =
   | PublicConfirmActiveResponse
   | PublicConfirmDoneResponse
   | PublicConfirmCancelledResponse;
+
+export interface PublicStatusResponse {
+  code: string;
+  title: string;
+  status: ParcelStatus;
+  isOverdue: boolean;
+  elapsedDays: number;
+  overdueDays: number;
+  senderDisplay: string;
+  recipientDept: string;
+  trackingNumber: string;
+  carrier: string;
+  trackingUrl: string | null;
+  sentAt: string | null;
+  confirmedAt: string | null;
+  confirmedByName: string;
+  confirmedByDept: string;
+  confirmMethod: ConfirmMethod | null;
+  createdAt: string;
+  totalCount: number;
+  checkedCount: number;
+  items: Array<{
+    title: string;
+    quantity: number;
+    isChecked: boolean;
+  }>;
+}

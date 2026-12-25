@@ -34,6 +34,10 @@ export function generateConfirmToken(): string {
   return crypto.randomBytes(32).toString("base64url");
 }
 
+export function generateStatusToken(): string {
+  return crypto.randomBytes(24).toString("base64url");
+}
+
 export function generateParcelCode(): string {
   const db = getDb();
   const year = getCurrentYearVN();
@@ -177,6 +181,7 @@ interface RawParcelRow {
   overdue_days: number;
   overdue_notified_at: string | null;
   confirm_token: string;
+  status_token: string;
   token_revoked_at: string | null;
   confirmed_at: string | null;
   confirmed_by_name: string;

@@ -127,6 +127,7 @@ function initializeSchema(db: Database.Database): void {
       overdue_days INTEGER NOT NULL DEFAULT 3,
       overdue_notified_at TEXT,
       confirm_token TEXT NOT NULL UNIQUE,
+      status_token TEXT NOT NULL DEFAULT '',
       token_revoked_at TEXT,
       confirmed_at TEXT,
       confirmed_by_name TEXT NOT NULL DEFAULT '',
@@ -213,6 +214,28 @@ function initializeSchema(db: Database.Database): void {
   if (!parcelCols.some((c) => c.name === "sender_unit")) {
     db.exec("ALTER TABLE parcels ADD COLUMN sender_unit TEXT NOT NULL DEFAULT ''");
   }
+
+  // Idempotent migration for the read-only public status token (/s/<token>)
+  if (!parcelCols.some((c) => c.name === "status_token")) {
+    db.exec("ALTER TABLE parcels ADD COLUMN status_token TEXT NOT NULL DEFAULT ''");
+  }
+  const missingStatusTokens = db
+    .prepare("SELECT id FROM parcels WHERE status_token = '' OR status_token IS NULL")
+    .all() as Array<{ id: string }>;
+  if (missingStatusTokens.length > 0) {
+    const setStatusToken = db.prepare(
+      "UPDATE parcels SET status_token = ? WHERE id = ?"
+    );
+    const backfillStatusTokens = db.transaction(() => {
+      for (const row of missingStatusTokens) {
+        setStatusToken.run(crypto.randomBytes(24).toString("base64url"), row.id);
+      }
+    });
+    backfillStatusTokens();
+  }
+  db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_parcels_status_token ON parcels(status_token)"
+  );
 
   // Idempotent migration for existing databases created before users.unit and 'office' role
   const usersTableMeta = db
