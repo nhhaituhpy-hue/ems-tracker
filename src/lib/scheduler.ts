@@ -1,11 +1,12 @@
 import { getDb } from "./db";
-import { isParcelOverdue, logParcelEvent } from "./parcels";
+import { isParcelOverdue } from "./parcels";
 import { getSettings } from "./settings";
 import { dispatchWebhook } from "./webhook";
 
 export async function checkAndNotifyOverdueParcels(requestUrl?: string): Promise<{
   checked: number;
   notified: number;
+  failed: number;
   parcelCodes: string[];
 }> {
   const db = getDb();
@@ -27,42 +28,18 @@ export async function checkAndNotifyOverdueParcels(requestUrl?: string): Promise
     overdue_days: number;
   }>;
 
-  const markStmt = db.prepare(
-    `UPDATE parcels
-     SET overdue_notified_at = ?, updated_at = ?
-     WHERE id = ? AND status = 'in_transit' AND overdue_notified_at IS NULL`
-  );
-
   const notifiedCodes: string[] = [];
-  const now = new Date();
-  const nowIso = now.toISOString();
-
+  let failed = 0;
   for (const parcel of candidates) {
-    const check = isParcelOverdue(parcel, settings.overdueBusinessDaysOnly, now);
-    if (!check.isOverdue) continue;
-
-    const info = markStmt.run(nowIso, nowIso, parcel.id);
-    if (info.changes === 0) continue;
-
-    notifiedCodes.push(parcel.code);
-    logParcelEvent(
-      parcel.id,
-      "overdue_notified",
-      "Hệ thống",
-      `Cảnh báo quá hạn: đã gửi ${check.elapsedDays} ngày (ngưỡng ${parcel.overdue_days} ngày) chưa nhận xác nhận`,
-      { elapsedDays: check.elapsedDays, overdueDays: parcel.overdue_days }
-    );
-
-    try {
-      await dispatchWebhook("parcel.overdue", parcel.id, { requestUrl });
-    } catch {
-      // Do not fail batch on webhook network errors
-    }
+    if (!isParcelOverdue(parcel, settings.overdueBusinessDaysOnly).isOverdue) continue;
+    const delivery = await dispatchWebhook("parcel.overdue", parcel.id, { requestUrl });
+    if (delivery?.status === "success") notifiedCodes.push(parcel.code);
+    if (delivery?.status === "failed") failed++;
   }
-
   return {
     checked: candidates.length,
     notified: notifiedCodes.length,
     parcelCodes: notifiedCodes,
+    failed,
   };
 }

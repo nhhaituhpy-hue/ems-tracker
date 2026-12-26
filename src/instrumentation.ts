@@ -14,7 +14,9 @@ export async function register(): Promise<void> {
 
     const { checkAndNotifyOverdueParcels } = await import("./lib/scheduler");
 
+    const { retryPendingWebhooks } = await import("./lib/webhook");
     const runCheck = () => {
+      retryPendingWebhooks().catch(() => console.error("EMS: webhook retry failed"));
       checkAndNotifyOverdueParcels().catch(() => {
         // Keep background loop alive even if a run errors
       });

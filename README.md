@@ -5,7 +5,7 @@ Hệ thống web gọn nhẹ giúp theo dõi bưu kiện EMS gửi **Đội Hàn
 ## Tính năng chính
 
 - **Tạo bưu kiện & sinh mã QR 1 lần:** Hỗ trợ áp dụng **Mẫu checklist** có sẵn, nhập danh mục hồ sơ kèm số lượng, gắn **ảnh thumbnail nhỏ** cho từng đầu mục và ảnh tổng thể (kéo thả, chụp camera hoặc dán `Ctrl+V`). Ảnh tự nén WebP/JPEG trên trình duyệt để mở cực nhanh trên 4G trong Zalo.
-- **Cập nhật mã vận đơn EMS & Quét mã vạch:** Sau khi gửi bưu điện, nhập mã vận đơn (hoặc bấm **Quét** bằng camera sau trên điện thoại) kèm cước phí và ảnh hóa đơn EMS; liên kết mở thẳng trang tra cứu hành trình `ems.com.vn`.
+- **Cập nhật vận đơn EMS:** Sau khi gửi bưu điện, nhập mã vận đơn (hoặc bấm **Chụp ảnh**) kèm cước phí và ảnh hóa đơn EMS; liên kết mở thẳng trang tra cứu hành trình `ems.com.vn`.
 - **In phiếu kẹp hồ sơ & nhãn phong bì:** In chuẩn khổ **A6**, **1/4 tờ A4** (có đường cắt) hoặc **nhãn dán ngoài phong bì**.
 - **Trang xác nhận QR tối ưu cho Zalo (`/c/[token]`):**
   - Giao diện di động siêu gọn: mỗi dòng chỉ hiển thị checkbox + tên đầu mục + thumbnail `44×44px` (chạm mở **Lightbox** xem phóng to).
@@ -17,7 +17,9 @@ Hệ thống web gọn nhẹ giúp theo dõi bưu kiện EMS gửi **Đội Hàn
 - **Cảnh báo quá hạn tự động:** Tự kiểm tra mỗi 15 phút (hoặc gọi `POST /api/cron/check-overdue`) và bắn webhook `parcel.overdue` một lần duy nhất cho mỗi bưu kiện quá N ngày làm việc.
 - **Webhook cho n8n / Zalo Bot:** Cấu hình URL, Secret, chọn sự kiện, nút **Gửi thử Webhook**, **Nhật ký gửi** và nút **Gửi lại (Retry)** trong `/settings`. Có chữ ký `X-Webhook-Signature` (HMAC-SHA256).
 - **Chụp ảnh vận đơn + OCR (Gemini 3.5 Flash Lite):** Nút **Chụp ảnh** cạnh ô mã vận đơn: chụp ảnh nhãn/biên lai → ảnh được lưu vào hồ sơ bưu kiện (`shipping_receipt`) làm tư liệu → giải mã mã vạch ngay trên máy (html5-qrcode `scanFile`) → gọi `POST /api/ocr/shipping-label` (env `OCR_API_BASE`, `OCR_MODEL`, `OCR_API_KEY`; mặc định `studio-gemini-3.5-flash-lite` qua gw.cnsvn.com) để đọc mã vận đơn, đơn vị, cước phí, ngày gửi, người gửi/nhận → tự điền và lưu mã vận đơn.
-- **Theo dõi hành trình vận đơn (Ship24):** Workflow n8n `ems-tracker-tracking-sync` chạy mỗi 30 phút, gọi Ship24 cho các bưu kiện `in_transit` có mã vận đơn, cập nhật qua `POST /api/integrations/tracking/update` (header `X-Api-Key` = `TRACKING_API_KEY`). Trang chi tiết hiển thị badge + timeline "Hành trình vận đơn"; tự dừng khi đã giao thành công.
+- **Theo dõi hành trình vận đơn (Ship24):** Workflow n8n `ems-tracker-tracking-sync` chạy mỗi 30 phút, bỏ qua cả bước kiểm tra quota khi không có mã. Mã chưa phát vẫn được theo dõi sau xác nhận đủ/thiếu, trừ bưu kiện bị hủy. Khi đã có tracker dùng GET `/trackers/{id}/results`; chỉ đăng ký mới trong hạn mức. Phản hồi phải khớp `trackingNumber`, `trackingVersion`, tracker và mới hơn lần kiểm tra trước, cập nhật qua `POST /api/integrations/tracking/update` (header `X-Api-Key` = `TRACKING_API_KEY`). Trang chi tiết hiển thị badge + timeline "Hành trình vận đơn"; tự dừng khi đã giao thành công. Đổi mã xóa hành trình cũ. Ảnh có ngày gửi hợp lệ sử dụng ngày Việt Nam, nếu không có thì lấy thời điểm nhập; khi thấy mốc chấp nhận gửi EMA, ưu tiên giờ của bưu điện.
+- **Thông báo:** `parcel.delivered` chỉ phát khi nhận mốc giao mới, không hồi tố. QR độc lập. Lưu hàng đợi SQLite và mã giao thông báo cố định. Sau lỗi gửi, kiểm tra lại mỗi 15 phút, tối đa 3 lần thử lại tự động rồi gửi lại thủ công trong Cài đặt. Nhắc quá hạn chỉ được đánh dấu sau khi n8n xác nhận; không nhắc tiếp khi đã xác nhận. n8n lưu biên nhận theo `delivery_id` để bỏ qua lượt gửi trùng. Không bảo đảm tuyệt đối nếu Zalo nhận tin nhưng mất phản hồi trước khi ghi biên nhận.
+- **Kiểm thử** `node --test tests/*.mjs`. `ops/ems-workflows.mjs` biến đổi bản xuất n8n trước nâng cấp (không lưu khóa trong Git). Phát hành workflow thông báo rồi workflow tracking trước app; giữ nguyên webhook, lịch và credential.
 - **Cài đặt như app (PWA):** Có `manifest.webmanifest` + bộ icon (192/512, maskable, apple-touch-icon), service worker cache asset tĩnh, trang `/offline` khi mất mạng, nút **Cài đặt ứng dụng** trên Chrome/Android và gợi ý "Thêm vào MH chính" trên Safari iOS.
 - **Xuất báo cáo Excel (`.xlsx`) & CSV (UTF-8):** Theo đúng bộ lọc tìm kiếm hiện tại.
 - **Khởi tạo Admin an toàn (`/setup`):** Tự động khóa vĩnh viễn sau khi tạo tài khoản Admin đầu tiên (có thể thêm `SETUP_SECRET`).
@@ -77,7 +79,7 @@ docker run --rm -v ems-tracker_ems_data:/data -v $(pwd):/backup alpine \
 
 Hệ thống gửi `POST` JSON tới Webhook URL cấu hình trong `/settings` với các header:
 
-- `X-Webhook-Event`: `parcel.confirmed` | `parcel.confirmed_partial` | `parcel.overdue` | `parcel.shipped` | `parcel.created` | `parcel.cancelled` | `webhook.test`
+- `X-Webhook-Event`: `parcel.confirmed` | `parcel.confirmed_partial` | `parcel.overdue` | `parcel.delivered` | `parcel.shipped` | `parcel.created` | `parcel.cancelled` | `webhook.test`
 - `X-Webhook-Delivery`: UUID lượt gửi
 - `X-Webhook-Timestamp`: Unix timestamp (giây)
 - `X-Webhook-Secret`: giá trị Secret đã cấu hình (nếu có)

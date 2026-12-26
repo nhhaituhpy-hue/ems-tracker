@@ -1,3 +1,4 @@
+import { shippingDate } from "@/lib/shipping-date";
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { canAccessParcel, requireUser } from "@/lib/auth";
@@ -39,6 +40,36 @@ export async function PATCH(
   const { id } = await context.params;
   const db = getDb();
 
+  let body: {
+    title?: string;
+    senderName?: string;
+    senderUnit?: string;
+    senderPhone?: string;
+    senderAddress?: string;
+    recipientDept?: string;
+    recipientContact?: string;
+    recipientPhone?: string;
+    recipientAddress?: string;
+    notes?: string;
+    trackingNumber?: string;
+    carrier?: string;
+    shippingFee?: number | null;
+    sentAt?: string | null;
+    sentDate?: string | null;
+    overdueDays?: number;
+    items?: Array<{
+      id?: string;
+      title?: string;
+      quantity?: number;
+      note?: string;
+    }>;
+  };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Dữ liệu không hợp lệ" }, { status: 400 });
+  }
+
   const existing = db
     .prepare("SELECT * FROM parcels WHERE id = ?")
     .get(id) as
@@ -49,6 +80,7 @@ export async function PATCH(
         carrier: string;
         shipping_fee: number | null;
         sent_at: string | null;
+        postal_accepted_at: string | null;
         overdue_days: number;
         title: string;
         sender_name: string;
@@ -72,35 +104,6 @@ export async function PATCH(
       { error: "Bạn không có quyền chỉnh sửa bưu kiện này." },
       { status: 403 }
     );
-  }
-
-  let body: {
-    title?: string;
-    senderName?: string;
-    senderUnit?: string;
-    senderPhone?: string;
-    senderAddress?: string;
-    recipientDept?: string;
-    recipientContact?: string;
-    recipientPhone?: string;
-    recipientAddress?: string;
-    notes?: string;
-    trackingNumber?: string;
-    carrier?: string;
-    shippingFee?: number | null;
-    sentAt?: string | null;
-    overdueDays?: number;
-    items?: Array<{
-      id?: string;
-      title?: string;
-      quantity?: number;
-      note?: string;
-    }>;
-  };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Dữ liệu không hợp lệ" }, { status: 400 });
   }
 
   const now = new Date().toISOString();
@@ -128,22 +131,16 @@ export async function PATCH(
       ? Math.min(90, Math.max(1, Math.round(body.overdueDays)))
       : existing.overdue_days;
 
-  let nextStatus = existing.status;
-  let nextSentAt =
-    body.sentAt !== undefined ? body.sentAt : existing.sent_at;
-  let transitionedToShipped = false;
-
-  if (existing.status === "draft" && nextTracking.length > 0) {
-    nextStatus = "in_transit";
-    if (!nextSentAt) {
-      nextSentAt = now;
-    }
-    transitionedToShipped = true;
-  } else if (nextTracking !== existing.tracking_number && nextTracking.length > 0) {
-    if (!nextSentAt) {
-      nextSentAt = now;
-    }
+  const changedNumber = nextTracking !== existing.tracking_number;
+  const printed = shippingDate(body.sentDate);
+  if (body.sentDate != null && !printed) {
+    return NextResponse.json({ error: "Ngày gửi không hợp lệ hoặc nằm trong tương lai." }, { status: 400 });
   }
+  const transitionedToShipped = existing.status === "draft" && !!nextTracking;
+  const nextStatus = transitionedToShipped ? "in_transit" : existing.status;
+  const nextSentAt = nextTracking
+    ? (!changedNumber && existing.postal_accepted_at) || printed || body.sentAt || (changedNumber ? null : existing.sent_at) || now
+    : existing.sent_at;
 
   const removedAttachmentFiles: string[] = [];
 

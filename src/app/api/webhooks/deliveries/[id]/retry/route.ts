@@ -15,7 +15,7 @@ export async function POST(
   const delivery = await retryWebhookDelivery(id);
   if (!delivery) {
     return NextResponse.json(
-      { error: "Không tìm thấy bản ghi gửi webhook." },
+      { error: "Không thể gửi lại: thông báo đã xử lý, đang gửi hoặc không còn phù hợp." },
       { status: 404 }
     );
   }

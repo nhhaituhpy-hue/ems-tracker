@@ -135,6 +135,7 @@ export function ParcelDetailView({
   }
 
   async function saveTrackingFromLabel(fields: {
+    sentDate: string | null;
     trackingNumber: string;
     carrier: string;
     shippingFee: number | null;
@@ -162,6 +163,7 @@ export function ParcelDetailView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           trackingNumber: trackNo,
+          sentDate: fields.sentDate,
           carrier: finalCarrier,
           shippingFee: feeNum !== null && Number.isFinite(feeNum) ? feeNum : null,
         }),

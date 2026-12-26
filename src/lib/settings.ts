@@ -8,6 +8,7 @@ import type {
 const ALL_EVENTS: WebhookEventType[] = [
   "parcel.created",
   "parcel.shipped",
+  "parcel.delivered",
   "parcel.confirmed",
   "parcel.confirmed_partial",
   "parcel.overdue",

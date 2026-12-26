@@ -18,6 +18,7 @@ export type AttachmentKind =
 export type WebhookEventType =
   | "parcel.created"
   | "parcel.shipped"
+  | "parcel.delivered"
   | "parcel.confirmed"
   | "parcel.confirmed_partial"
   | "parcel.overdue"

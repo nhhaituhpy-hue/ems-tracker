@@ -35,8 +35,10 @@ export async function POST(req: NextRequest) {
       };
     });
 
-  const result = applyTrackingUpdate({
+  const result = await applyTrackingUpdate({
     parcelId,
+    trackingNumber: String(body.trackingNumber || "").trim(),
+    trackingVersion: typeof body.trackingVersion === "number" ? body.trackingVersion : -1,
     trackerId: String(body.trackerId || ""),
     milestone: String(body.milestone || "").slice(0, 64),
     statusCode: String(body.statusCode || "").slice(0, 128),

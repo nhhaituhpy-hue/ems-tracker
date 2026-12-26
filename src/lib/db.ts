@@ -5,6 +5,7 @@ import path from "path";
 import type { ChecklistTemplateItem, WebhookEventType } from "./types";
 
 const DEFAULT_WEBHOOK_EVENTS: WebhookEventType[] = [
+  "parcel.delivered",
   "parcel.confirmed",
   "parcel.confirmed_partial",
   "parcel.overdue",
@@ -184,6 +185,19 @@ function initializeSchema(db: Database.Database): void {
       FOREIGN KEY (parcel_id) REFERENCES parcels(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS notification_jobs (
+      id TEXT PRIMARY KEY,
+      parcel_id TEXT NOT NULL REFERENCES parcels(id) ON DELETE CASCADE,
+      event_type TEXT NOT NULL,
+      shipment_key TEXT NOT NULL,
+      tracking_version INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      due_at INTEGER NOT NULL DEFAULT 0,
+      state TEXT NOT NULL DEFAULT 'waiting',
+      UNIQUE(parcel_id,event_type,shipment_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_notification_due ON notification_jobs(state,due_at);
+
     CREATE TABLE IF NOT EXISTS webhook_deliveries (
       id TEXT PRIMARY KEY,
       parcel_id TEXT,
@@ -227,6 +241,8 @@ function initializeSchema(db: Database.Database): void {
 
   // Idempotent migration for Ship24 tracking fields
   const trackingCols: Array<[string, string]> = [
+    ["postal_accepted_at", "ALTER TABLE parcels ADD COLUMN postal_accepted_at TEXT"],
+    ["tracking_version", "ALTER TABLE parcels ADD COLUMN tracking_version INTEGER NOT NULL DEFAULT 0"],
     ["tracking_milestone", "ALTER TABLE parcels ADD COLUMN tracking_milestone TEXT NOT NULL DEFAULT ''"],
     ["tracking_status_code", "ALTER TABLE parcels ADD COLUMN tracking_status_code TEXT NOT NULL DEFAULT ''"],
     ["tracking_events_json", "ALTER TABLE parcels ADD COLUMN tracking_events_json TEXT NOT NULL DEFAULT '[]'"],
@@ -238,6 +254,14 @@ function initializeSchema(db: Database.Database): void {
       db.exec(ddl);
     }
   }
+  db.exec(`CREATE TRIGGER IF NOT EXISTS parcels_reset_tracking
+    AFTER UPDATE OF tracking_number ON parcels WHEN NEW.tracking_number <> OLD.tracking_number
+    BEGIN
+      UPDATE parcels SET tracking_version = OLD.tracking_version + 1, postal_accepted_at = NULL,
+        tracking_milestone = '', tracking_tracker_id = '', tracking_checked_at = NULL,
+        tracking_status_code = '', tracking_events_json = '[]', overdue_notified_at = NULL
+      WHERE id = NEW.id;
+    END`);
   const missingStatusTokens = db
     .prepare("SELECT id FROM parcels WHERE status_token = '' OR status_token IS NULL")
     .all() as Array<{ id: string }>;
@@ -346,6 +370,16 @@ function initializeSchema(db: Database.Database): void {
   });
 
   seedTx();
+  // Opt the existing standard notification set into delivery once. Preserve custom opt-outs.
+  db.transaction(() => {
+    if (insertSetting.run("_delivery_notifications_v1", "1", now).changes) {
+      const current = db.prepare("SELECT value FROM app_settings WHERE key = 'webhook_events'").get() as {value: string};
+      if (current.value === JSON.stringify(DEFAULT_WEBHOOK_EVENTS.slice(1))) {
+        db.prepare("UPDATE app_settings SET value = ?, updated_at = ? WHERE key = 'webhook_events'")
+          .run(JSON.stringify(DEFAULT_WEBHOOK_EVENTS), now);
+      }
+    }
+  })();
 }
 
 export function getDb(): Database.Database {

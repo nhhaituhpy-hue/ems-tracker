@@ -148,7 +148,7 @@ export function ParcelsDashboard({
 
   async function submitQuickTracking(
     code: string,
-    overrides?: { carrier?: string; shippingFee?: number | null }
+    overrides?: { sentDate?: string | null; carrier?: string; shippingFee?: number | null }
   ) {
     if (!trackingTarget) return;
     const finalCode = code.trim();
@@ -171,6 +171,7 @@ export function ParcelsDashboard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           trackingNumber: finalCode,
+          sentDate: overrides?.sentDate,
           carrier: finalCarrier,
           shippingFee:
             feeNum !== null && Number.isFinite(feeNum) ? feeNum : null,
@@ -623,6 +624,7 @@ export function ParcelsDashboard({
             }
             setScannerOpen(false);
             await submitQuickTracking(fields.trackingNumber, {
+              sentDate: fields.sentDate,
               carrier: fields.carrier || undefined,
               shippingFee: fields.shippingFee,
             });

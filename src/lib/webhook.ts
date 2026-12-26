@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { getDb } from "./db";
-import { formatDateTimeVN, formatSenderDisplay } from "./format";
-import { buildTrackingUrl, computeElapsedDays } from "./parcels";
+import { formatDateTimeVN, formatDateVN, formatCurrencyVND, formatSenderDisplay } from "./format";
+import { buildTrackingUrl, computeElapsedDays, logParcelEvent } from "./parcels";
 import { getSettings, resolveAppBaseUrl } from "./settings";
 import type { WebhookDeliveryDTO, WebhookEventType } from "./types";
 
@@ -15,6 +15,11 @@ interface ParcelWebhookRow {
   recipient_dept: string;
   tracking_number: string;
   carrier: string;
+  shipping_fee: number | null;
+  tracking_events_json: string;
+  tracking_milestone: string;
+  tracking_version: number;
+  overdue_notified_at: string | null;
   sent_at: string | null;
   status: string;
   overdue_days: number;
@@ -29,6 +34,21 @@ interface ItemWebhookRow {
   title: string;
   quantity: number;
   is_checked: number;
+}
+
+function deliveryTime(parcel: ParcelWebhookRow): string | null {
+  try {
+    const events: { milestone: string; datetime: string }[] = JSON.parse(
+      parcel.tracking_events_json
+    );
+    return (
+      events.find(
+        (e) => e.milestone?.toLowerCase() === "delivered" && Number.isFinite(Date.parse(e.datetime))
+      )?.datetime ?? null
+    );
+  } catch {
+    return null;
+  }
 }
 
 function buildSummaryText(
@@ -61,6 +81,21 @@ function buildSummaryText(
       return `📦 Bưu kiện mới ${parcel.code}: ${parcel.title} (${totalCount} đầu mục) gửi đến ${parcel.recipient_dept}.${detailLink}`;
     case "parcel.shipped":
       return `🚚 Đã gửi bưu kiện ${parcel.code} — ${parcel.title}. ${trackingPart}.${detailLink}`;
+    case "parcel.delivered": {
+      const deliveredAt = deliveryTime(parcel);
+      const when = deliveredAt
+        ? ` lúc ${formatDateTimeVN(deliveredAt).replaceAll("/", "-").replace(" ", " ngày ")}`
+        : "";
+      const fee = parcel.shipping_fee == null ? "" : ` (${formatCurrencyVND(parcel.shipping_fee)})`;
+      const sent = parcel.sent_at
+        ? ` gửi ngày ${formatDateVN(parcel.sent_at).replaceAll("/", "-")}`
+        : "";
+      const wait =
+        parcel.status === "in_transit"
+          ? "\n⏳ Chờ đơn vị nhận kiểm đếm và xác nhận hồ sơ qua mã QR."
+          : "";
+      return `📦 ${parcel.carrier || "Bưu điện"} báo đã giao thành công vận đơn ${parcel.tracking_number}${fee}${when}.\n${senderDisplay || "Người gửi"}${sent} đến ${parcel.recipient_dept}.${wait}${detailLink}`;
+    }
     case "parcel.confirmed":
       return `✅ NHẬN ĐỦ: ${parcel.confirmed_by_name || "Người nhận"} (${parcel.confirmed_by_dept || parcel.recipient_dept}) đã xác nhận nhận đủ bưu kiện ${parcel.code} — ${parcel.title} (${checkedCount}/${totalCount} mục) lúc ${formatDateTimeVN(parcel.confirmed_at)}.${senderLine}${detailLink}`;
     case "parcel.confirmed_partial": {
@@ -90,6 +125,7 @@ async function sendWebhookRequest(params: {
   parcelId: string | null;
 }): Promise<WebhookDeliveryDTO> {
   const db = getDb();
+  const attemptId = crypto.randomUUID();
   const start = Date.now();
   const unixSeconds = String(Math.floor(start / 1000));
 
@@ -124,7 +160,17 @@ async function sendWebhookRequest(params: {
     });
     httpStatus = res.status;
     responseBody = (await res.text().catch(() => "")).slice(0, 2000);
-    status = res.ok ? "success" : "failed";
+    // A default n8n response is not proof that the Zalo node succeeded.
+    let acknowledged = res.ok;
+    if (new URL(params.targetUrl).pathname.endsWith("/webhook/ems-tracker")) {
+      try {
+        acknowledged = res.ok && JSON.parse(responseBody).ok === true;
+      } catch {
+        acknowledged = false;
+      }
+    }
+    status = acknowledged ? "success" : "failed";
+    if (!acknowledged) errorMessage = "Thiếu xác nhận gửi từ n8n";
     if (!res.ok) {
       errorMessage = `HTTP ${res.status}`;
     }
@@ -140,7 +186,7 @@ async function sendWebhookRequest(params: {
        (id, parcel_id, event_type, target_url, payload_json, status, http_status, response_body, error_message, duration_ms, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
-    params.deliveryId,
+    attemptId,
     params.parcelId,
     params.eventType,
     params.targetUrl,
@@ -154,7 +200,7 @@ async function sendWebhookRequest(params: {
   );
 
   return {
-    id: params.deliveryId,
+    id: attemptId,
     parcelId: params.parcelId,
     eventType: params.eventType,
     targetUrl: params.targetUrl,
@@ -168,15 +214,126 @@ async function sendWebhookRequest(params: {
   };
 }
 
+interface Job {
+  id: string;
+  parcel_id: string;
+  event_type: WebhookEventType;
+  tracking_version: number;
+}
+
+// An event has a stable delivery ID across HTTP attempts, including after a restart.
+export function enqueueNotification(event: WebhookEventType, parcelId: string): string | null {
+  const settings = getSettings();
+  if (!settings.webhookUrl || !settings.webhookEvents.includes(event)) return null;
+  const db = getDb();
+  const id = crypto.randomUUID();
+  const result = db
+    .prepare(
+      `INSERT INTO notification_jobs
+      (id,parcel_id,event_type,shipment_key,tracking_version)
+    SELECT ?,id,?,CASE WHEN ? = 'parcel.delivered' THEN UPPER(TRIM(tracking_number))
+      WHEN ? IN ('parcel.overdue','parcel.shipped') THEN CAST(tracking_version AS TEXT) ELSE '' END,
+      tracking_version FROM parcels WHERE id = ?
+    ON CONFLICT(parcel_id,event_type,shipment_key) DO UPDATE SET
+      tracking_version=excluded.tracking_version,
+      state=CASE WHEN notification_jobs.state='sending' THEN 'sending' ELSE 'waiting' END,
+      due_at=CASE WHEN notification_jobs.state='sending' THEN notification_jobs.due_at ELSE 0 END
+    WHERE (notification_jobs.state='skipped' AND excluded.event_type='parcel.overdue')
+       OR (notification_jobs.state != 'sent' AND excluded.event_type='parcel.delivered'
+           AND notification_jobs.tracking_version <> excluded.tracking_version)
+    RETURNING id`
+    )
+    .get(id, event, event, event, parcelId) as { id: string } | undefined;
+  return result?.id ?? null;
+}
+
+type Options = {
+  overrideUrl?: string;
+  overrideSecret?: string;
+  requestUrl?: string;
+  force?: boolean;
+};
+
 export async function dispatchWebhook(
   eventType: WebhookEventType,
   parcelId: string | null,
-  extraPayload?: {
-    overrideUrl?: string;
-    overrideSecret?: string;
-    requestUrl?: string;
-    force?: boolean;
-  }
+  extraPayload?: Options
+) {
+  if (!parcelId || eventType === "webhook.test") return deliver(eventType, null, extraPayload);
+  const id = enqueueNotification(eventType, parcelId);
+  return id ? sendJob(id, false, extraPayload?.requestUrl) : null;
+}
+
+const MAX_ATTEMPTS = 4;
+export async function sendJob(
+  id: string,
+  manual = false,
+  requestUrl?: string,
+  dueThrough = Date.now()
+): Promise<WebhookDeliveryDTO | null> {
+  const db = getDb();
+  const now = Date.now();
+  const job = db
+    .prepare(
+      `UPDATE notification_jobs SET state='sending', attempts=attempts+1, due_at=?
+    WHERE id=? AND ((state='waiting' AND (due_at<=? OR ?=1))
+      OR (state='failed' AND ?=1) OR (state='sending' AND due_at<=?)) RETURNING *`
+    )
+    .get(now + 120000, id, dueThrough, +manual, +manual, now) as
+    | (Job & { attempts: number })
+    | undefined;
+  if (!job) return null;
+  const result = await deliver(job.event_type, job.parcel_id, { requestUrl }, job);
+  const success = result?.status === "success";
+  const next = !result
+    ? "skipped"
+    : success
+      ? "sent"
+      : job.attempts >= MAX_ATTEMPTS
+        ? "failed"
+        : "waiting";
+  db.transaction(() => {
+    const saved = db
+      .prepare(
+        `UPDATE notification_jobs SET state=?, due_at=?
+      WHERE id=? AND state='sending' AND attempts=?`
+      )
+      .run(next, Date.now() + 15 * 60000, id, job.attempts);
+    if (saved.changes && success && job.event_type === "parcel.overdue") {
+      const time = new Date().toISOString();
+      const marked = db
+        .prepare(
+          `UPDATE parcels SET overdue_notified_at=?,updated_at=?
+        WHERE id=? AND status='in_transit' AND tracking_version=? AND overdue_notified_at IS NULL`
+        )
+        .run(time, time, job.parcel_id, job.tracking_version);
+      if (marked.changes)
+        logParcelEvent(
+          job.parcel_id,
+          "overdue_notified",
+          "Hệ thống",
+          "Đã gửi nhắc quá hạn chưa xác nhận"
+        );
+    }
+  })();
+  return result;
+}
+
+export async function retryPendingWebhooks(now = Date.now()) {
+  const jobs = getDb()
+    .prepare(
+      `SELECT id FROM notification_jobs WHERE state IN ('waiting','sending')
+    AND due_at<=? ORDER BY due_at LIMIT 30`
+    )
+    .all(now) as { id: string }[];
+  for (const job of jobs) await sendJob(job.id, false, undefined, now);
+}
+
+async function deliver(
+  eventType: WebhookEventType,
+  parcelId: string | null,
+  extraPayload?: Options,
+  job?: Job
 ): Promise<WebhookDeliveryDTO | null> {
   const settings = getSettings();
   const targetUrl = (extraPayload?.overrideUrl ?? settings.webhookUrl).trim();
@@ -199,6 +356,7 @@ export async function dispatchWebhook(
       (db
         .prepare(
           `SELECT id, code, title, status_token, sender_name, sender_unit, recipient_dept, tracking_number, carrier,
+                  shipping_fee, tracking_milestone, tracking_events_json, tracking_version, overdue_notified_at,
                   sent_at, status, overdue_days, confirmed_at, confirmed_by_name,
                   confirmed_by_dept, confirm_method, confirm_note
            FROM parcels WHERE id = ?`
@@ -214,8 +372,30 @@ export async function dispatchWebhook(
     }
   }
 
+  if (job) {
+    if (!parcel) return null;
+    if (
+      eventType === "parcel.delivered" ||
+      eventType === "parcel.shipped" ||
+      eventType === "parcel.overdue"
+    ) {
+      if (parcel.tracking_version !== job.tracking_version || parcel.status === "cancelled")
+        return null;
+      if (eventType === "parcel.delivered" && parcel.tracking_milestone !== "delivered")
+        return null;
+      if (
+        eventType === "parcel.overdue" &&
+        (parcel.status !== "in_transit" ||
+          parcel.overdue_notified_at ||
+          !parcel.sent_at ||
+          computeElapsedDays(parcel.sent_at, settings.overdueBusinessDaysOnly) <
+            parcel.overdue_days)
+      )
+        return null;
+    }
+  }
   const appUrl = resolveAppBaseUrl(extraPayload?.requestUrl);
-  const deliveryId = crypto.randomUUID();
+  const deliveryId = job?.id ?? crypto.randomUUID();
   const elapsedDays = parcel
     ? computeElapsedDays(parcel.sent_at, settings.overdueBusinessDaysOnly)
     : 0;
@@ -241,6 +421,8 @@ export async function dispatchWebhook(
       recipient_dept: parcel.recipient_dept,
       tracking_number: parcel.tracking_number,
       carrier: parcel.carrier,
+      shipping_fee: parcel.shipping_fee,
+      delivered_at: deliveryTime(parcel),
       tracking_url: buildTrackingUrl(parcel.tracking_number, parcel.carrier),
       sent_at: parcel.sent_at,
       overdue_days: parcel.overdue_days,
@@ -280,8 +462,7 @@ export async function dispatchWebhook(
           quantity: it.quantity,
         })),
         proof_count: proofCount,
-        action_needed:
-          checkedCount < items.length ? "supplement_missing_items" : "none",
+        action_needed: checkedCount < items.length ? "supplement_missing_items" : "none",
       };
     }
   } else if (isTest) {
@@ -313,35 +494,16 @@ export async function dispatchWebhook(
   });
 }
 
-export async function retryWebhookDelivery(
-  existingId: string
-): Promise<WebhookDeliveryDTO | null> {
-  const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM webhook_deliveries WHERE id = ?")
-    .get(existingId) as
-    | {
-        id: string;
-        parcel_id: string | null;
-        event_type: string;
-        target_url: string;
-        payload_json: string;
-      }
-    | undefined;
+export async function retryWebhookDelivery(existingId: string): Promise<WebhookDeliveryDTO | null> {
+  const row = getDb()
+    .prepare(
+      `SELECT payload_json,event_type FROM webhook_deliveries WHERE id=? AND status='failed'`
+    )
+    .get(existingId) as { payload_json: string; event_type: string } | undefined;
   if (!row) return null;
-
-  const settings = getSettings();
-  const targetUrl = settings.webhookUrl || row.target_url;
-  const deliveryId = crypto.randomUUID();
-
-  return sendWebhookRequest({
-    targetUrl,
-    secret: settings.webhookSecret,
-    eventType: row.event_type,
-    deliveryId,
-    payloadJson: row.payload_json,
-    parcelId: row.parcel_id,
-  });
+  if (row.event_type === "webhook.test") return dispatchWebhook("webhook.test", null);
+  const id = JSON.parse(row.payload_json).delivery_id;
+  return typeof id === "string" ? sendJob(id, true) : null;
 }
 
 export function listWebhookDeliveries(limit = 50): WebhookDeliveryDTO[] {

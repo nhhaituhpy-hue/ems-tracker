@@ -1,3 +1,4 @@
+import { shippingDate } from "@/lib/shipping-date";
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { isAllowedImageMime, MAX_UPLOAD_BYTES } from "@/lib/storage";
@@ -215,12 +216,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const sentDate = parseDate(parsed.sentDate);
   const fields: LabelOcrFields = {
     ...EMPTY_FIELDS,
     trackingNumber: normalizeTrackingNumber(parsed.trackingNumber),
     carrier: cleanString(parsed.carrier, 60),
     shippingFee: parseFee(parsed.shippingFee),
-    sentDate: parseDate(parsed.sentDate),
+    sentDate: shippingDate(sentDate) ? sentDate : null,
     senderName: cleanString(parsed.senderName, 120),
     senderPhone: cleanString(parsed.senderPhone, 40),
     senderAddress: cleanString(parsed.senderAddress, 240),

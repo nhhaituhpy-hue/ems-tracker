@@ -34,6 +34,11 @@ const EVENT_OPTIONS: Array<{
     desc: "Cảnh báo kèm danh sách mục thiếu để kịp thời bổ sung.",
   },
   {
+    key: "parcel.delivered",
+    title: "Khi bưu điện báo giao thành công",
+    desc: "Báo một lần cho mỗi vận đơn. Không thay cho xác nhận hồ sơ qua QR.",
+  },
+  {
     key: "parcel.overdue",
     title: "Nhắc khi quá hạn chưa có xác nhận",
     desc: "Tự động nhắc nếu quá số ngày quy định chưa thấy phản hồi.",
@@ -58,6 +63,7 @@ const EVENT_OPTIONS: Array<{
 const EVENT_LABELS: Record<string, string> = {
   "parcel.confirmed": "Đã nhận đủ hồ sơ",
   "parcel.confirmed_partial": "Báo nhận thiếu",
+  "parcel.delivered": "Bưu điện đã giao",
   "parcel.overdue": "Nhắc quá hạn",
   "parcel.shipped": "Đã nhập vận đơn",
   "parcel.created": "Tạo bưu kiện mới",
@@ -180,7 +186,7 @@ export function SettingsClient({
         return;
       }
       showToast(
-        `Đã rà soát ${data.checked} bưu kiện — gửi ${data.notified} nhắc nhở mới.`,
+        `Đã rà soát ${data.checked} bưu kiện — gửi ${data.notified} nhắc nhở mới.${data.failed ? ` ${data.failed} lần gửi lỗi, đã xếp hàng thử lại.` : ""}`,
         data.notified > 0 ? "success" : "info"
       );
       refreshDeliveries();
@@ -569,7 +575,7 @@ export function SettingsClient({
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
-                            disabled={retryingId === d.id}
+                            disabled={d.status === "success" || retryingId === d.id}
                             onClick={() => handleRetry(d.id)}
                           >
                             <RefreshCw size={14} className={retryingId === d.id ? "spin" : ""} />
