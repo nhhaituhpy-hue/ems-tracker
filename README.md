@@ -16,6 +16,7 @@ Hệ thống web gọn nhẹ giúp theo dõi bưu kiện EMS gửi **Đội Hàn
 - **Xác nhận thủ công & tạo lại mã QR:** Hỗ trợ đóng bưu kiện khi xác nhận qua điện thoại hoặc cấp lại mã QR mới nếu làm rách phiếu in.
 - **Cảnh báo quá hạn tự động:** Tự kiểm tra mỗi 15 phút (hoặc gọi `POST /api/cron/check-overdue`) và bắn webhook `parcel.overdue` một lần duy nhất cho mỗi bưu kiện quá N ngày làm việc.
 - **Webhook cho n8n / Zalo Bot:** Cấu hình URL, Secret, chọn sự kiện, nút **Gửi thử Webhook**, **Nhật ký gửi** và nút **Gửi lại (Retry)** trong `/settings`. Có chữ ký `X-Webhook-Signature` (HMAC-SHA256).
+- **Theo dõi hành trình vận đơn (Ship24):** Workflow n8n `ems-tracker-tracking-sync` chạy mỗi 30 phút, gọi Ship24 cho các bưu kiện `in_transit` có mã vận đơn, cập nhật qua `POST /api/integrations/tracking/update` (header `X-Api-Key` = `TRACKING_API_KEY`). Trang chi tiết hiển thị badge + timeline "Hành trình vận đơn"; tự dừng khi đã giao thành công.
 - **Cài đặt như app (PWA):** Có `manifest.webmanifest` + bộ icon (192/512, maskable, apple-touch-icon), service worker cache asset tĩnh, trang `/offline` khi mất mạng, nút **Cài đặt ứng dụng** trên Chrome/Android và gợi ý "Thêm vào MH chính" trên Safari iOS.
 - **Xuất báo cáo Excel (`.xlsx`) & CSV (UTF-8):** Theo đúng bộ lọc tìm kiếm hiện tại.
 - **Khởi tạo Admin an toàn (`/setup`):** Tự động khóa vĩnh viễn sau khi tạo tài khoản Admin đầu tiên (có thể thêm `SETUP_SECRET`).
