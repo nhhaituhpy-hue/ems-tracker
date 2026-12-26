@@ -24,12 +24,29 @@ import {
   XCircle,
 } from "lucide-react";
 import { compressImageFile } from "@/lib/client-image";
-import { formatCurrencyVND, formatDateTimeVN, formatSenderDisplay } from "@/lib/format";
+import { formatCurrencyVND, formatDateTimeVN, formatMilestone, formatSenderDisplay } from "@/lib/format";
 import type { ParcelDetailDTO, UserRole } from "@/lib/types";
 import { BarcodeScannerModal } from "./BarcodeScannerModal";
 import { StatusBadge } from "./StatusBadge";
 import { ThumbnailStrip } from "./ThumbnailStrip";
 import { useToast } from "./ToastProvider";
+
+function milestoneBadgeClass(milestone: string): string {
+  switch ((milestone || "").toLowerCase()) {
+    case "delivered":
+      return "badge-confirmed";
+    case "in_transit":
+    case "out_for_delivery":
+      return "badge-in_transit";
+    case "failed_attempt":
+    case "exception":
+      return "badge-partial";
+    case "expired":
+      return "badge-cancelled";
+    default:
+      return "badge-draft";
+  }
+}
 
 export function ParcelDetailView({
   initialParcel,
@@ -588,6 +605,71 @@ export function ParcelDetailView({
                     label: `Ảnh minh chứng ${i + 1}`,
                   }))}
                 />
+              </div>
+            </section>
+          )}
+
+          {/* Ship24 tracking journey */}
+          {(parcel.trackingMilestone ||
+            parcel.trackingEvents.length > 0 ||
+            parcel.trackingCheckedAt) && (
+            <section className="card">
+              <div
+                className="card-header"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                }}
+              >
+                <h2>Hành trình vận đơn</h2>
+                {parcel.trackingMilestone && (
+                  <span
+                    className={`badge ${milestoneBadgeClass(parcel.trackingMilestone)}`}
+                  >
+                    <Truck size={12} strokeWidth={1.8} />
+                    {formatMilestone(parcel.trackingMilestone)}
+                  </span>
+                )}
+              </div>
+              <div className="card-body">
+                {parcel.trackingEvents.length === 0 ? (
+                  <p className="secondary" style={{ fontSize: "0.85rem" }}>
+                    Chưa có dữ liệu hành trình từ bưu điện.
+                  </p>
+                ) : (
+                  <div className="timeline">
+                    {parcel.trackingEvents.map((ev, idx) => {
+                      const label = formatMilestone(ev.milestone) || ev.status;
+                      const showRaw = Boolean(ev.status) && ev.status !== label;
+                      return (
+                        <div
+                          key={`${ev.datetime}-${idx}`}
+                          className={`timeline-item${idx === 0 ? " highlight" : ""}`}
+                        >
+                          <span className="timeline-dot" />
+                          <div className="timeline-summary">{label}</div>
+                          {showRaw && (
+                            <div className="timeline-meta" style={{ marginTop: 0 }}>
+                              {ev.status}
+                            </div>
+                          )}
+                          <div className="timeline-meta">
+                            {ev.datetime ? formatDateTimeVN(ev.datetime) : ""}
+                            {ev.location ? ` · ${ev.location}` : ""}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {parcel.trackingCheckedAt && (
+                  <p className="field-hint" style={{ marginTop: 10 }}>
+                    Cập nhật từ Ship24 lúc{" "}
+                    {formatDateTimeVN(parcel.trackingCheckedAt)}
+                  </p>
+                )}
               </div>
             </section>
           )}

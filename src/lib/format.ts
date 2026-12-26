@@ -15,6 +15,24 @@ export const STATUS_LABELS: Record<ParcelStatus | "overdue", string> = {
   cancelled: "Đã hủy",
 };
 
+export const MILESTONE_LABELS: Record<string, string> = {
+  pending: "Chờ lấy hàng",
+  info_received: "Đã tiếp nhận",
+  in_transit: "Đang vận chuyển",
+  out_for_delivery: "Đang phát hàng",
+  failed_attempt: "Phát không thành công",
+  available_for_pickup: "Chờ nhận tại bưu cục",
+  delivered: "Đã giao thành công",
+  exception: "Có sự cố",
+  expired: "Ngừng theo dõi",
+};
+
+export function formatMilestone(milestone: string): string {
+  const key = (milestone || "").trim().toLowerCase();
+  if (!key) return "";
+  return MILESTONE_LABELS[key] || milestone;
+}
+
 export function formatDateTimeVN(iso: string | null | undefined): string {
   if (!iso) return "—";
   try {

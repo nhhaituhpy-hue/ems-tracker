@@ -18,8 +18,27 @@ import type {
   ParcelItemDTO,
   ParcelStatus,
   ParcelSummaryDTO,
+  ParcelTrackingEvent,
   PublicUser,
 } from "./types";
+
+function parseTrackingEvents(raw: string | null | undefined): ParcelTrackingEvent[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((e) => e && typeof e === "object")
+      .map((e) => ({
+        status: String((e as Record<string, unknown>).status || ""),
+        datetime: String((e as Record<string, unknown>).datetime || ""),
+        location: String((e as Record<string, unknown>).location || ""),
+        milestone: String((e as Record<string, unknown>).milestone || ""),
+      }));
+  } catch {
+    return [];
+  }
+}
 
 function getCurrentYearVN(): number {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -176,6 +195,11 @@ interface RawParcelRow {
   status: ParcelStatus;
   tracking_number: string;
   carrier: string;
+  tracking_milestone: string;
+  tracking_status_code: string;
+  tracking_events_json: string;
+  tracking_checked_at: string | null;
+  tracking_tracker_id: string;
   shipping_fee: number | null;
   sent_at: string | null;
   overdue_days: number;
@@ -772,5 +796,10 @@ export async function getParcelDetail(
     receiptAttachments,
     proofAttachments,
     events,
+    trackingMilestone: row.tracking_milestone || "",
+    trackingStatusCode: row.tracking_status_code || "",
+    trackingEvents: parseTrackingEvents(row.tracking_events_json),
+    trackingCheckedAt: row.tracking_checked_at || null,
+    trackingTrackerId: row.tracking_tracker_id || "",
   };
 }

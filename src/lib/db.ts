@@ -122,6 +122,11 @@ function initializeSchema(db: Database.Database): void {
       status TEXT NOT NULL CHECK(status IN ('draft', 'in_transit', 'confirmed', 'partial', 'cancelled')) DEFAULT 'draft',
       tracking_number TEXT NOT NULL DEFAULT '',
       carrier TEXT NOT NULL DEFAULT 'EMS',
+      tracking_milestone TEXT NOT NULL DEFAULT '',
+      tracking_status_code TEXT NOT NULL DEFAULT '',
+      tracking_events_json TEXT NOT NULL DEFAULT '[]',
+      tracking_checked_at TEXT,
+      tracking_tracker_id TEXT NOT NULL DEFAULT '',
       shipping_fee INTEGER,
       sent_at TEXT,
       overdue_days INTEGER NOT NULL DEFAULT 3,
@@ -218,6 +223,20 @@ function initializeSchema(db: Database.Database): void {
   // Idempotent migration for the read-only public status token (/s/<token>)
   if (!parcelCols.some((c) => c.name === "status_token")) {
     db.exec("ALTER TABLE parcels ADD COLUMN status_token TEXT NOT NULL DEFAULT ''");
+  }
+
+  // Idempotent migration for Ship24 tracking fields
+  const trackingCols: Array<[string, string]> = [
+    ["tracking_milestone", "ALTER TABLE parcels ADD COLUMN tracking_milestone TEXT NOT NULL DEFAULT ''"],
+    ["tracking_status_code", "ALTER TABLE parcels ADD COLUMN tracking_status_code TEXT NOT NULL DEFAULT ''"],
+    ["tracking_events_json", "ALTER TABLE parcels ADD COLUMN tracking_events_json TEXT NOT NULL DEFAULT '[]'"],
+    ["tracking_checked_at", "ALTER TABLE parcels ADD COLUMN tracking_checked_at TEXT"],
+    ["tracking_tracker_id", "ALTER TABLE parcels ADD COLUMN tracking_tracker_id TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [col, ddl] of trackingCols) {
+    if (!parcelCols.some((c) => c.name === col)) {
+      db.exec(ddl);
+    }
   }
   const missingStatusTokens = db
     .prepare("SELECT id FROM parcels WHERE status_token = '' OR status_token IS NULL")

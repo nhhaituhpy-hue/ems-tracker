@@ -97,6 +97,13 @@ export interface ParcelSummaryDTO {
   updatedAt: string;
 }
 
+export interface ParcelTrackingEvent {
+  status: string;
+  datetime: string;
+  location: string;
+  milestone: string;
+}
+
 export interface ParcelDetailDTO extends ParcelSummaryDTO {
   senderPhone: string;
   senderAddress: string;
@@ -112,6 +119,11 @@ export interface ParcelDetailDTO extends ParcelSummaryDTO {
   confirmIp: string;
   createdBy: string | null;
   createdByName: string;
+  trackingMilestone: string;
+  trackingStatusCode: string;
+  trackingEvents: ParcelTrackingEvent[];
+  trackingCheckedAt: string | null;
+  trackingTrackerId: string;
   items: ParcelItemDTO[];
   overviewAttachments: AttachmentDTO[];
   receiptAttachments: AttachmentDTO[];
