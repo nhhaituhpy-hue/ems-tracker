@@ -24,10 +24,17 @@ export interface LabelOcrFields {
   notes: string;
 }
 
-export interface LabelCaptureMeta {
-  barcode: string;
-  attachmentSaved: boolean;
-  ocrUsed: boolean;
+// Attach the receipt only after the server accepts this parcel's number.
+export async function saveShippingReceipt(parcelId: string, file: File): Promise<boolean> {
+  try {
+    const fd = new FormData();
+    fd.append("kind", "shipping_receipt");
+    fd.append("files", file, file.name || "van-don.jpg");
+    const up = await fetch(`/api/parcels/${parcelId}/attachments`, { method: "POST", body: fd });
+    return up.ok;
+  } catch {
+    return false;
+  }
 }
 
 const EMPTY_FIELDS: LabelOcrFields = {
@@ -86,12 +93,10 @@ async function decodeBarcodeFromFile(file: File): Promise<string> {
 }
 
 export function ShippingLabelCapture({
-  parcelId,
   onApply,
   onClose,
 }: {
-  parcelId: string;
-  onApply: (fields: LabelOcrFields, meta: LabelCaptureMeta) => void | Promise<void>;
+  onApply: (fields: LabelOcrFields, receipt: File) => void | Promise<void>;
   onClose: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -115,24 +120,8 @@ export function ShippingLabelCapture({
       setStage("Đang đọc mã vạch trên ảnh…");
       const barcode = await decodeBarcodeFromFile(compressed);
 
-      setStage("Đang lưu ảnh vào hồ sơ bưu kiện…");
-      let attachmentSaved = false;
-      try {
-        const fd = new FormData();
-        fd.append("kind", "shipping_receipt");
-        fd.append("files", compressed, compressed.name || "van-don.jpg");
-        const up = await fetch(`/api/parcels/${parcelId}/attachments`, {
-          method: "POST",
-          body: fd,
-        });
-        attachmentSaved = up.ok;
-      } catch {
-        attachmentSaved = false;
-      }
-
       setStage("Đang đọc thông tin trên nhãn (OCR)…");
       let fields: LabelOcrFields = { ...EMPTY_FIELDS };
-      let ocrUsed = false;
       try {
         const fd = new FormData();
         fd.append("file", compressed, compressed.name || "van-don.jpg");
@@ -143,7 +132,6 @@ export function ShippingLabelCapture({
         const data = await res.json();
         if (res.ok && data?.fields) {
           fields = { ...EMPTY_FIELDS, ...(data.fields as Partial<LabelOcrFields>) } as LabelOcrFields;
-          ocrUsed = true;
         } else if (!res.ok) {
           setError(data?.error || "Không đọc được thông tin từ ảnh.");
         }
@@ -154,17 +142,17 @@ export function ShippingLabelCapture({
       const trackingNumber = barcode || fields.trackingNumber || "";
       const merged: LabelOcrFields = { ...fields, trackingNumber };
 
-      if (!trackingNumber && !fields.senderName && !fields.recipientName) {
+      if (!trackingNumber) {
         setSummary(merged);
         setError(
-          "Không đọc được mã vận đơn hay thông tin trên ảnh. Anh chụp lại rõ hơn hoặc nhập tay."
+          "Không đọc được mã vận đơn. Ảnh chưa được lưu. Vui lòng chụp lại hoặc nhập tay."
         );
         return;
       }
 
       setSummary(merged);
       setStage("Đang điền thông tin…");
-      await onApply(merged, { barcode, attachmentSaved, ocrUsed });
+      await onApply(merged, compressed);
     } catch {
       setError("Có lỗi khi xử lý ảnh. Anh thử lại giúp em.");
     } finally {
@@ -179,7 +167,7 @@ export function ShippingLabelCapture({
       role="dialog"
       aria-modal="true"
       aria-label="Chụp ảnh vận đơn"
-      onClick={onClose}
+      onClick={busy ? undefined : onClose}
     >
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
@@ -191,6 +179,7 @@ export function ShippingLabelCapture({
             type="button"
             className="btn btn-ghost btn-icon-sm"
             aria-label="Đóng"
+            disabled={busy}
             onClick={onClose}
           >
             <X size={18} />
@@ -198,8 +187,8 @@ export function ShippingLabelCapture({
         </div>
         <div className="modal-body">
           <p className="field-hint">
-            Chụp ảnh nhãn/biên lai EMS. Ảnh được lưu vào hồ sơ bưu kiện làm tư
-            liệu, hệ thống tự đọc mã vận đơn và các thông tin in trên nhãn.
+            Chụp ảnh nhãn/biên lai EMS. Hệ thống đọc thông tin trên nhãn và lưu ảnh
+            vào hồ sơ sau khi mã vận đơn được chấp nhận.
           </p>
 
           <input
@@ -300,6 +289,7 @@ export function ShippingLabelCapture({
           <button
             type="button"
             className="btn btn-secondary"
+            disabled={busy}
             onClick={onClose}
           >
             Nhập tay

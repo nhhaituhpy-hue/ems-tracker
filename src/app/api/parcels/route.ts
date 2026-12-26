@@ -8,6 +8,8 @@ import {
   generateStatusToken,
   getParcelDetail,
   listParcels,
+  normalizeTrackingNumber,
+  trackingConflict,
   logParcelEvent,
 } from "@/lib/parcels";
 import { getSettings } from "@/lib/settings";
@@ -97,7 +99,10 @@ export async function POST(req: NextRequest) {
   const id = crypto.randomUUID();
   const confirmToken = generateConfirmToken();
   const statusToken = generateStatusToken();
-  const trackingNumber = (body.trackingNumber || "").trim().toUpperCase();
+  if (body.trackingNumber != null && typeof body.trackingNumber !== "string") {
+    return NextResponse.json({ error: "Mã vận đơn không hợp lệ." }, { status: 400 });
+  }
+  const trackingNumber = normalizeTrackingNumber(body.trackingNumber ?? "");
   const hasTracking = trackingNumber.length > 0;
   const status = hasTracking ? "in_transit" : "draft";
   const sentAt = hasTracking ? body.sentAt || now : null;
@@ -109,6 +114,8 @@ export async function POST(req: NextRequest) {
       : settings.defaultOverdueDays;
 
   const insertTx = db.transaction(() => {
+    const conflict = trackingConflict(trackingNumber, auth.user, id);
+    if (conflict) return conflict;
     const code = generateParcelCode();
     db.prepare(
       `INSERT INTO parcels (
@@ -162,7 +169,8 @@ export async function POST(req: NextRequest) {
     });
   });
 
-  insertTx();
+  const error = insertTx.immediate();
+  if (error) return NextResponse.json({ error }, { status: 409 });
 
   logParcelEvent(
     id,
@@ -190,6 +198,6 @@ export async function POST(req: NextRequest) {
     // Do not fail creation on webhook issues
   }
 
-  const parcel = await getParcelDetail(id, req.url);
+  const parcel = await getParcelDetail(id, req.url, auth.user.role);
   return NextResponse.json({ parcel }, { status: 201 });
 }

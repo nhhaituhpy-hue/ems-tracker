@@ -26,10 +26,16 @@ import {
 import { compressImageFile } from "@/lib/client-image";
 import { formatCurrencyVND, formatDateTimeVN, formatMilestone, formatSenderDisplay } from "@/lib/format";
 import type { ParcelDetailDTO, UserRole } from "@/lib/types";
-import { ShippingLabelCapture } from "./ShippingLabelCapture";
+import { type LabelOcrFields, saveShippingReceipt, ShippingLabelCapture } from "./ShippingLabelCapture";
 import { StatusBadge } from "./StatusBadge";
 import { ThumbnailStrip } from "./ThumbnailStrip";
 import { useToast } from "./ToastProvider";
+
+const ship24Labels = {
+  primary: "Chính",
+  backup: "Dự phòng 1",
+  backup2: "Dự phòng 2",
+};
 
 function milestoneBadgeClass(milestone: string): string {
   switch ((milestone || "").toLowerCase()) {
@@ -134,13 +140,8 @@ export function ParcelDetailView({
     img.src = url;
   }
 
-  async function saveTrackingFromLabel(fields: {
-    sentDate: string | null;
-    trackingNumber: string;
-    carrier: string;
-    shippingFee: number | null;
-  }) {
-    const trackNo = (fields.trackingNumber || trackingNumber).trim();
+  async function saveTrackingFromLabel(fields: LabelOcrFields, receipt: File) {
+    const trackNo = fields.trackingNumber.trim();
     if (!trackNo) {
       showToast(
         "Không đọc được mã vận đơn từ ảnh. Anh nhập tay hoặc chụp lại rõ hơn.",
@@ -173,6 +174,7 @@ export function ParcelDetailView({
         showToast(data.error || "Không thể cập nhật mã vận đơn", "error");
         return;
       }
+      const saved = await saveShippingReceipt(parcel.id, receipt);
       setTrackingNumber(trackNo);
       setCarrier(finalCarrier);
       if (feeNum !== null && Number.isFinite(feeNum)) {
@@ -181,7 +183,8 @@ export function ParcelDetailView({
       await refreshParcel();
       setTrackingModal(false);
       router.refresh();
-      showToast(`Đã lưu vận đơn từ ảnh: ${trackNo}`, "success");
+      if (saved) showToast(`Đã lưu vận đơn từ ảnh: ${trackNo}`, "success");
+      else showToast("Đã lưu mã vận đơn nhưng chưa lưu được ảnh. Vui lòng đính kèm lại.", "error");
     } catch {
       showToast("Lỗi kết nối máy chủ", "error");
     } finally {
@@ -540,6 +543,16 @@ export function ParcelDetailView({
                   </div>
                 </div>
               </div>
+
+              {userRole === "admin" && parcel.trackingNumber && (
+                <div>
+                  <div className="info-k">Tài khoản Ship24</div>
+                  <div className="info-v">
+                    {parcel.trackingAccount ? ship24Labels[parcel.trackingAccount] : "Chưa gán"}
+                    {parcel.trackingAccount && !parcel.trackingTrackerId && " · Chờ xác nhận đăng ký"}
+                  </div>
+                </div>
+              )}
 
               {parcel.notes && (
                 <div style={{ paddingTop: 6, borderTop: "1px solid var(--border)" }}>
@@ -1353,10 +1366,9 @@ export function ParcelDetailView({
 
       {scannerOpen && (
         <ShippingLabelCapture
-          parcelId={parcel.id}
-          onApply={async (fields) => {
+          onApply={async (fields, receipt) => {
             setScannerOpen(false);
-            await saveTrackingFromLabel(fields);
+            await saveTrackingFromLabel(fields, receipt);
           }}
           onClose={() => setScannerOpen(false)}
         />

@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import QRCode from "qrcode";
 import { canAccessParcel, canViewAllParcels } from "./auth";
-import { getDb } from "./db";
+import { getDb, TRACKING_KEY_SQL } from "./db";
 import { getSettings, resolveAppBaseUrl } from "./settings";
 import type {
   AttachmentDTO,
@@ -55,6 +55,26 @@ export function generateConfirmToken(): string {
 
 export function generateStatusToken(): string {
   return crypto.randomBytes(24).toString("base64url");
+}
+
+export function normalizeTrackingNumber(number: string): string {
+  return number.toUpperCase().replace(/\s+/g, "");
+}
+
+// Called inside the same IMMEDIATE transaction as the write. Only identify
+// the conflicting parcel when the caller has permission to see it.
+export function trackingConflict(number: string, user: PublicUser, id: string): string | null {
+  if (!number) return null;
+  const owner = getDb()
+    .prepare(
+      `SELECT code, created_by, sender_unit FROM parcels
+       WHERE ${TRACKING_KEY_SQL} <> '' AND ${TRACKING_KEY_SQL} = ? AND id <> ?`
+    )
+    .get(number, id) as { code: string; created_by: string | null; sender_unit: string } | undefined;
+  if (!owner) return null;
+  return canAccessParcel(user, owner)
+    ? `Mã vận đơn này đã thuộc hồ sơ ${owner.code}. Vui lòng kiểm tra lại.`
+    : "Mã vận đơn này đã thuộc một hồ sơ khác. Vui lòng liên hệ quản trị viên.";
 }
 
 export function generateParcelCode(): string {
@@ -200,6 +220,7 @@ interface RawParcelRow {
   tracking_events_json: string;
   tracking_checked_at: string | null;
   tracking_tracker_id: string;
+  tracking_account: NonNullable<ParcelDetailDTO["trackingAccount"]>;
   shipping_fee: number | null;
   sent_at: string | null;
   overdue_days: number;
@@ -655,7 +676,8 @@ export function listLogbook(
 
 export async function getParcelDetail(
   id: string,
-  requestUrl?: string
+  requestUrl?: string,
+  viewerRole?: PublicUser["role"]
 ): Promise<ParcelDetailDTO | null> {
   const db = getDb();
   const settings = getSettings();
@@ -801,5 +823,6 @@ export async function getParcelDetail(
     trackingEvents: parseTrackingEvents(row.tracking_events_json),
     trackingCheckedAt: row.tracking_checked_at || null,
     trackingTrackerId: row.tracking_tracker_id || "",
+    ...(viewerRole === "admin" ? { trackingAccount: row.tracking_account } : {}),
   };
 }

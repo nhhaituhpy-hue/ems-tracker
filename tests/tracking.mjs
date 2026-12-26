@@ -439,3 +439,74 @@ test("third Ship24 account is accepted by the API and stored on the parcel", asy
   assert.equal((await post({ ...claim, action: "reject", attempt: "run1" })).body.released, true);
   assert.equal(row("third-claim").tracking_account, "");
 });
+async function createNumber(trackingNumber, login = session) {
+  return require("../src/app/api/parcels/route.ts").POST(
+    new NextRequest("http://localhost/api/parcels", {
+      method: "POST",
+      headers: { ["cookie"]: "ems_session=" + login },
+      body: JSON.stringify({ title: "New", items: [{ title: "Test" }], trackingNumber }),
+    })
+  );
+}
+
+test("a normalized number belongs to one parcel even after backup2 registration", async () => {
+  const x = make("UNIQUE");
+  await track.applyTrackingUpdate({ ...x, trackingAccount: "backup2", milestone: "in_transit" });
+  const before = row(x.parcelId);
+  const count = () => db.prepare("SELECT count(*) n FROM parcels").get().n;
+  const n = count();
+  const res = await createNumber(" tn uni\tque ");
+  assert.equal(res.status, 409);
+  assert.match((await res.json()).error, /hồ sơ UNIQUE/);
+  assert.equal(count(), n);
+  assert.equal((await edit(x.parcelId, { trackingNumber: "tn unique" })).status, 200);
+  assert.equal(row(x.parcelId).tracking_account, "backup2");
+  assert.equal(row(x.parcelId).tracking_version, before.tracking_version);
+  assert.equal(row(x.parcelId).tracking_tracker_id, before.tracking_tracker_id);
+  assert.equal((await createNumber("")).status, 201);
+  assert.equal((await createNumber("  ")).status, 201);
+});
+test("duplicate edit rolls back content and owner; SQLite also protects bypass writes", async () => {
+  make("EXISTING", "confirmed");
+  const y = make("TARGET");
+  await track.applyTrackingUpdate({ ...y, trackingAccount: "backup", milestone: "pending" });
+  const before = row(y.parcelId);
+  const res = await edit(y.parcelId, { trackingNumber: "tnexisting", title: "Do not save" });
+  assert.equal(res.status, 409);
+  assert.match((await res.json()).error, /hồ sơ EXISTING/);
+  assert.deepEqual(row(y.parcelId), before);
+  assert.throws(
+    () => db.prepare("UPDATE parcels SET tracking_number=? WHERE id=?").run(" tn existing ", y.parcelId),
+    /UNIQUE constraint failed/
+  );
+});
+test("only admin detail exposes the owner; conflict messages respect access", async () => {
+  const x = make("PRIVATE");
+  await track.applyTrackingUpdate({ ...x, trackingAccount: "backup2", milestone: "pending" });
+  const detail = async (login) => {
+    const res = await require("../src/app/api/parcels/[id]/route.ts").GET(
+      new NextRequest("http://localhost/api/parcels/PRIVATE", {
+        headers: { ["cookie"]: "ems_session=" + login },
+      }),
+      { params: Promise.resolve({ id: x.parcelId }) }
+    );
+    assert.equal(res.status, 200);
+    return (await res.json()).parcel;
+  };
+  assert.equal((await detail(session)).trackingAccount, "backup2");
+  for (const role of ["staff", "office"]) {
+    db.prepare(
+      `insert into users(id,username,display_name,password_hash,role,created_at,updated_at)
+       values (?,?,?,'',?,?,?)`
+    ).run(role, role, role, role, now, now);
+    const login = require("../src/lib/auth.ts").createSession(role);
+    const res = await createNumber(x.trackingNumber, login);
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).error.includes("PRIVATE"), role === "office");
+    if (role === "office") assert.equal("trackingAccount" in (await detail(login)), false);
+  }
+  const same = await edit(x.parcelId, { trackingNumber: "tn private" });
+  assert.equal((await same.json()).parcel.trackingAccount, "backup2");
+  const changed = await edit(x.parcelId, { trackingNumber: "OTHER-PRIVATE" });
+  assert.equal((await changed.json()).parcel.trackingAccount, "");
+});

@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { formatDateTimeVN, formatSenderDisplay } from "@/lib/format";
 import type { ParcelSummaryDTO } from "@/lib/types";
-import { ShippingLabelCapture } from "./ShippingLabelCapture";
+import { saveShippingReceipt, ShippingLabelCapture } from "./ShippingLabelCapture";
 import { DotsSpinner } from "./DotsSpinner";
 import { StatusBadge } from "./StatusBadge";
 import { useToast } from "./ToastProvider";
@@ -153,7 +153,8 @@ export function ParcelsDashboard({
 
   async function submitQuickTracking(
     code: string,
-    overrides?: { sentDate?: string | null; carrier?: string; shippingFee?: number | null }
+    overrides?: { sentDate?: string | null; carrier?: string; shippingFee?: number | null },
+    receipt?: File
   ) {
     if (!trackingTarget) return;
     const finalCode = code.trim();
@@ -187,7 +188,11 @@ export function ParcelsDashboard({
         showToast(data.error || "Không thể cập nhật mã vận đơn", "error");
         return;
       }
-      showToast(`Đã lưu mã vận đơn ${finalCode}`, "success");
+      if (receipt && !(await saveShippingReceipt(trackingTarget.id, receipt))) {
+        showToast("Đã lưu mã vận đơn nhưng chưa lưu được ảnh. Vui lòng đính kèm lại.", "error");
+      } else {
+        showToast(`Đã lưu mã vận đơn ${finalCode}`, "success");
+      }
       setTrackingTarget(null);
       fetchParcels();
     } catch {
@@ -631,19 +636,22 @@ export function ParcelsDashboard({
 
       {scannerOpen && trackingTarget && (
         <ShippingLabelCapture
-          parcelId={trackingTarget.id}
-          onApply={async (fields) => {
+          onApply={async (fields, receipt) => {
             if (fields.trackingNumber) setTrackingInput(fields.trackingNumber);
             if (fields.carrier) setCarrierInput(fields.carrier);
             if (fields.shippingFee !== null) {
               setFeeInput(String(fields.shippingFee));
             }
             setScannerOpen(false);
-            await submitQuickTracking(fields.trackingNumber, {
-              sentDate: fields.sentDate,
-              carrier: fields.carrier || undefined,
-              shippingFee: fields.shippingFee,
-            });
+            await submitQuickTracking(
+              fields.trackingNumber,
+              {
+                sentDate: fields.sentDate,
+                carrier: fields.carrier || undefined,
+                shippingFee: fields.shippingFee,
+              },
+              receipt
+            );
           }}
           onClose={() => setScannerOpen(false)}
         />

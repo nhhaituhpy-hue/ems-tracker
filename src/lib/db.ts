@@ -4,6 +4,12 @@ import fs from "fs";
 import path from "path";
 import type { ChecklistTemplateItem, WebhookEventType } from "./types";
 
+// Use only SQLite built-ins so offline integrity checks and backups work too.
+// New API writes already remove whitespace. Match common legacy label separators
+// without rewriting existing numbers (that would reset the associated trackers).
+export const TRACKING_KEY_SQL =
+  "upper(replace(replace(replace(replace(replace(tracking_number, ' ', ''), char(9), ''), char(10), ''), char(13), ''), char(160), ''))";
+
 const DEFAULT_WEBHOOK_EVENTS: WebhookEventType[] = [
   "parcel.delivered",
   "parcel.confirmed",
@@ -310,6 +316,8 @@ function initializeSchema(db: Database.Database): void {
         tracking_status_code = '', tracking_events_json = '[]', overdue_notified_at = NULL
       WHERE id = NEW.id;
     END`);
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_parcels_tracking_number
+    ON parcels(${TRACKING_KEY_SQL}) WHERE ${TRACKING_KEY_SQL} <> ''`);
   const missingStatusTokens = db
     .prepare("SELECT id FROM parcels WHERE status_token = '' OR status_token IS NULL")
     .all() as Array<{ id: string }>;

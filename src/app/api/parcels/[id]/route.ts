@@ -3,7 +3,12 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { canAccessParcel, requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { getParcelDetail, logParcelEvent } from "@/lib/parcels";
+import {
+  getParcelDetail,
+  logParcelEvent,
+  normalizeTrackingNumber,
+  trackingConflict,
+} from "@/lib/parcels";
 import { deleteUploadFile } from "@/lib/storage";
 import { dispatchWebhook } from "@/lib/webhook";
 
@@ -17,7 +22,7 @@ export async function GET(
   if (auth.response) return auth.response;
 
   const { id } = await context.params;
-  const parcel = await getParcelDetail(id, req.url);
+  const parcel = await getParcelDetail(id, req.url, auth.user.role);
   if (!parcel) {
     return NextResponse.json({ error: "Không tìm thấy bưu kiện" }, { status: 404 });
   }
@@ -110,10 +115,13 @@ export async function PATCH(
   const isEditableContent =
     existing.status === "draft" || existing.status === "in_transit";
 
-  const nextTracking =
-    body.trackingNumber !== undefined
-      ? body.trackingNumber.trim().toUpperCase()
-      : existing.tracking_number;
+  if (body.trackingNumber !== undefined && typeof body.trackingNumber !== "string") {
+    return NextResponse.json({ error: "Mã vận đơn không hợp lệ." }, { status: 400 });
+  }
+  const normalized = normalizeTrackingNumber(body.trackingNumber ?? existing.tracking_number);
+  const nextTracking = normalized === normalizeTrackingNumber(existing.tracking_number)
+    ? existing.tracking_number
+    : normalized;
   const nextCarrier =
     body.carrier !== undefined
       ? body.carrier.trim() || "EMS"
@@ -145,6 +153,8 @@ export async function PATCH(
   const removedAttachmentFiles: string[] = [];
 
   const updateTx = db.transaction(() => {
+    const conflict = trackingConflict(normalized, auth.user, id);
+    if (conflict) return conflict;
     db.prepare(
       `UPDATE parcels
        SET title = ?,
@@ -259,7 +269,8 @@ export async function PATCH(
     }
   });
 
-  updateTx();
+  const error = updateTx.immediate();
+  if (error) return NextResponse.json({ error }, { status: 409 });
 
   for (const filename of removedAttachmentFiles) {
     deleteUploadFile(filename);
@@ -295,7 +306,7 @@ export async function PATCH(
     );
   }
 
-  const parcel = await getParcelDetail(id, req.url);
+  const parcel = await getParcelDetail(id, req.url, auth.user.role);
   return NextResponse.json({ parcel });
 }
 

@@ -125,6 +125,8 @@ export interface ParcelDetailDTO extends ParcelSummaryDTO {
   trackingEvents: ParcelTrackingEvent[];
   trackingCheckedAt: string | null;
   trackingTrackerId: string;
+  /** Admin detail only; a slot name, never the API key. */
+  trackingAccount?: "" | "primary" | "backup" | "backup2";
   items: ParcelItemDTO[];
   overviewAttachments: AttachmentDTO[];
   receiptAttachments: AttachmentDTO[];

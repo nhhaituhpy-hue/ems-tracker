@@ -68,6 +68,6 @@ export async function POST(
     // ignore
   }
 
-  const parcel = await getParcelDetail(id, req.url);
+  const parcel = await getParcelDetail(id, req.url, auth.user.role);
   return NextResponse.json({ parcel });
 }

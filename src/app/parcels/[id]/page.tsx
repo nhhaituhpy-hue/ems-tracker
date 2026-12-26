@@ -19,7 +19,7 @@ export default async function ParcelDetailPage({
   const h = await headers();
   const host = h.get("x-forwarded-host") || h.get("host") || "localhost:3000";
   const proto = h.get("x-forwarded-proto") || "http";
-  const parcel = await getParcelDetail(id, `${proto}://${host}`);
+  const parcel = await getParcelDetail(id, `${proto}://${host}`, user.role);
 
   if (!parcel || !canAccessParcel(user, parcel)) {
     notFound();
