@@ -101,6 +101,35 @@ export function ParcelsDashboard({
     return () => window.clearTimeout(t);
   }, [statusFilter, search, fromDate, toDate, fetchParcels]);
 
+  // PWA/tab quay lại từ nền hoặc back-forward cache: tải lại danh sách để trạng thái không bị cũ.
+  useEffect(() => {
+    let lastRefresh = Date.now();
+    const refreshIfStale = (force = false) => {
+      if (document.visibilityState === "hidden") return;
+      if (!force && Date.now() - lastRefresh < 3000) return;
+      lastRefresh = Date.now();
+      fetchParcels();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refreshIfStale();
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        lastRefresh = 0;
+        refreshIfStale(true);
+      }
+    };
+    const onFocus = () => refreshIfStale();
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [fetchParcels]);
+
   function buildExportUrl(format: "xlsx" | "csv") {
     const params = new URLSearchParams({ format });
     if (statusFilter !== "all") params.set("status", statusFilter);

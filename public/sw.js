@@ -1,5 +1,5 @@
 /* EMS Tracker service worker — app-shell offline fallback + static asset cache */
-const VERSION = "ems-pwa-v1";
+const VERSION = "ems-pwa-v2";
 const STATIC_CACHE = `${VERSION}-static`;
 const OFFLINE_URL = "/offline";
 const PRECACHE = [

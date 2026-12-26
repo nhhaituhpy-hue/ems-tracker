@@ -178,6 +178,7 @@ export function ParcelDetailView({
       }
       await refreshParcel();
       setTrackingModal(false);
+      router.refresh();
       showToast(`Đã lưu vận đơn từ ảnh: ${trackNo}`, "success");
     } catch {
       showToast("Lỗi kết nối máy chủ", "error");
@@ -220,6 +221,7 @@ export function ParcelDetailView({
 
       await refreshParcel();
       setTrackingModal(false);
+      router.refresh();
       showToast("Đã cập nhật thông tin vận đơn", "success");
     } finally {
       setSavingTracking(false);
