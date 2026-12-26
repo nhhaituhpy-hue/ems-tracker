@@ -4,6 +4,13 @@ import { formatMilestone } from "./format";
 import { logParcelEvent } from "./parcels";
 import type { ParcelTrackingEvent } from "./types";
 
+/** Ship24 accounts, in priority order: primary first, then backups. */
+export const TRACKING_ACCOUNTS = ["primary", "backup", "backup2"] as const;
+export type TrackingAccount = (typeof TRACKING_ACCOUNTS)[number];
+export function isTrackingAccount(value: unknown): value is TrackingAccount {
+  return typeof value === "string" && (TRACKING_ACCOUNTS as readonly string[]).includes(value);
+}
+
 export interface TrackingPendingParcel {
   id: string;
   code: string;
@@ -150,7 +157,7 @@ export async function applyTrackingUpdate(
       }
 
       if (
-        !["primary", "backup"].includes(account) ||
+        !isTrackingAccount(account) ||
         (row.tracking_account && row.tracking_account !== account) ||
         input.trackingNumber !== row.tracking_number ||
         input.trackingVersion !== row.tracking_version ||
@@ -216,7 +223,7 @@ export function reserveTracker(
   parcelId: string,
   number: string,
   version: number,
-  account: "primary" | "backup",
+  account: TrackingAccount,
   attempt: string
 ) {
   const db = getDb();

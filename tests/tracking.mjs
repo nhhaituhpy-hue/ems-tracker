@@ -409,3 +409,33 @@ test("a full window of trackers does not starve new numbers or other accounts", 
   track.reportTrackingIssue(x.parcelId, x.trackingNumber, 0, "accounts", new Date().toISOString());
   assert.equal(track.listTrackingPending(1)[0].id, existing.parcelId);
 });
+test("third Ship24 account is accepted by the API and stored on the parcel", async () => {
+  const x = make("third");
+  assert.equal(
+    (await track.applyTrackingUpdate({ ...x, trackingAccount: "backup3", milestone: "in_transit" })).ignored,
+    "wrong_shipment"
+  );
+  const res = await track.applyTrackingUpdate({ ...x, trackingAccount: "backup2", milestone: "in_transit" });
+  assert.equal(res.changed, true);
+  assert.equal(row("third").tracking_account, "backup2");
+  assert.equal(track.listTrackingPending(50).find((v) => v.id === x.parcelId).trackingAccount, "backup2");
+
+  process.env.TRACKING_API_KEY = crypto.randomUUID();
+  const post = async (body) => {
+    const r = await require("../src/app/api/integrations/tracking/update/route.ts").POST(
+      new NextRequest("http://localhost/", {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "X-Api-Key": process.env.TRACKING_API_KEY },
+      })
+    );
+    return { status: r.status, body: await r.json() };
+  };
+  const y = make("third-claim");
+  const claim = { ...y, trackerId: "", trackingAccount: "backup2", action: "claim", attempt: "run1" };
+  assert.equal((await post(claim)).body.claimed, true);
+  assert.equal((await post({ ...claim, trackingAccount: "backup3", attempt: "run2" })).status, 400);
+  assert.equal(row("third-claim").tracking_account, "backup2");
+  assert.equal((await post({ ...claim, action: "reject", attempt: "run1" })).body.released, true);
+  assert.equal(row("third-claim").tracking_account, "");
+});

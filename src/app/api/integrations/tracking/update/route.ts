@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiKey } from "@/lib/api-key";
-import { applyTrackingUpdate, reserveTracker, reportTrackingIssue } from "@/lib/tracking";
+import {
+  applyTrackingUpdate,
+  isTrackingAccount,
+  reserveTracker,
+  reportTrackingIssue,
+} from "@/lib/tracking";
 import type { ParcelTrackingEvent } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -24,8 +29,7 @@ export async function POST(req: NextRequest) {
   if (
     body.action !== "issue" &&
     body.trackingAccount !== undefined &&
-    body.trackingAccount !== "primary" &&
-    body.trackingAccount !== "backup"
+    !isTrackingAccount(body.trackingAccount)
   ) {
     return NextResponse.json({ error: "Sai tài khoản tracking." }, { status: 400 });
   }
@@ -53,7 +57,7 @@ export async function POST(req: NextRequest) {
   }
   if (body.action === "claim" || body.action === "reject") {
     if (
-      (body.trackingAccount !== "primary" && body.trackingAccount !== "backup") ||
+      !isTrackingAccount(body.trackingAccount) ||
       typeof body.trackingNumber !== "string" ||
       typeof body.trackingVersion !== "number" ||
       !Number.isInteger(body.trackingVersion) ||
@@ -90,7 +94,7 @@ export async function POST(req: NextRequest) {
     parcelId,
     trackingNumber: String(body.trackingNumber || "").trim(),
     trackingVersion: typeof body.trackingVersion === "number" ? body.trackingVersion : -1,
-    trackingAccount: body.trackingAccount === "backup" ? "backup" : "primary",
+    trackingAccount: body.trackingAccount as string | undefined,
     trackerId: String(body.trackerId || ""),
     milestone: String(body.milestone || "").slice(0, 64),
     statusCode: String(body.statusCode || "").slice(0, 128),

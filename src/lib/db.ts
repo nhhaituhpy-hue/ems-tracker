@@ -246,7 +246,7 @@ function initializeSchema(db: Database.Database): void {
     ["tracking_attempt", "ALTER TABLE parcels ADD COLUMN tracking_attempt TEXT NOT NULL DEFAULT ''"],
     ["tracking_lease_until", "ALTER TABLE parcels ADD COLUMN tracking_lease_until INTEGER NOT NULL DEFAULT 0"],
     ["tracking_ambiguous", "ALTER TABLE parcels ADD COLUMN tracking_ambiguous INTEGER NOT NULL DEFAULT 0"],
-    ["tracking_account", "ALTER TABLE parcels ADD COLUMN tracking_account TEXT NOT NULL DEFAULT '' CHECK(tracking_account IN ('','primary','backup'))"],
+    ["tracking_account", "ALTER TABLE parcels ADD COLUMN tracking_account TEXT NOT NULL DEFAULT '' CHECK(tracking_account IN ('','primary','backup','backup2'))"],
     ["postal_accepted_at", "ALTER TABLE parcels ADD COLUMN postal_accepted_at TEXT"],
     ["tracking_version", "ALTER TABLE parcels ADD COLUMN tracking_version INTEGER NOT NULL DEFAULT 0"],
     ["tracking_milestone", "ALTER TABLE parcels ADD COLUMN tracking_milestone TEXT NOT NULL DEFAULT ''"],
@@ -266,6 +266,42 @@ function initializeSchema(db: Database.Database): void {
     BEGIN
       UPDATE parcels SET tracking_issue_at=NULL,tracking_issue='',tracking_account='',tracking_attempt='',tracking_lease_until=0,tracking_ambiguous=0 WHERE id=NEW.id;
     END;`);
+  // SQLite cannot alter a CHECK constraint: rebuild parcels when an older
+  // database still only allows primary/backup, keeping every row, index and trigger.
+  const oldAccountCheck = "CHECK(tracking_account IN ('','primary','backup'))";
+  const parcelsTableSql = (
+    db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'parcels'").get() as
+      | { sql: string }
+      | undefined
+  )?.sql;
+  if (parcelsTableSql && parcelsTableSql.includes(oldAccountCheck)) {
+    const objects = db
+      .prepare(
+        "SELECT sql FROM sqlite_master WHERE tbl_name = 'parcels' AND type IN ('index', 'trigger') AND sql IS NOT NULL"
+      )
+      .all() as Array<{ sql: string }>;
+    const columns = (db.prepare("PRAGMA table_info(parcels)").all() as Array<{ name: string }>)
+      .map((c) => `"${c.name}"`)
+      .join(", ");
+    const rebuiltSql = parcelsTableSql
+      .replace(/^CREATE TABLE\s+parcels\b/i, "CREATE TABLE parcels_rebuilt")
+      .replace(
+        oldAccountCheck,
+        "CHECK(tracking_account IN ('','primary','backup','backup2'))"
+      );
+    db.pragma("foreign_keys = OFF");
+    try {
+      db.transaction(() => {
+        db.exec(rebuiltSql);
+        db.exec(`INSERT INTO parcels_rebuilt (${columns}) SELECT ${columns} FROM parcels`);
+        db.exec("DROP TABLE parcels");
+        db.exec("ALTER TABLE parcels_rebuilt RENAME TO parcels");
+        for (const obj of objects) db.exec(obj.sql);
+      })();
+    } finally {
+      db.pragma("foreign_keys = ON");
+    }
+  }
   db.exec(`CREATE TRIGGER IF NOT EXISTS parcels_reset_tracking
     AFTER UPDATE OF tracking_number ON parcels WHEN NEW.tracking_number <> OLD.tracking_number
     BEGIN

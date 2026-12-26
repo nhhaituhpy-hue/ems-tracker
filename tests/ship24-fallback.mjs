@@ -23,6 +23,8 @@ const original = () =>
     connections: { "Get Pending Parcels": { main: [[{ node: "Ship24 Quota" }]] } },
   });
 const backup = { name: "Backup", id: "second" };
+const backup2 = { name: "Backup 2", id: "third" };
+const creds = [backup, backup2];
 const parcel = (id, trackingAccount = "", trackerId = "") => ({
   id,
   trackingVersion: 1,
@@ -53,7 +55,7 @@ function code(w, name, items, prior = {}) {
 }
 const pack = (json) => ({ json });
 test("pinned reads stay with their owner; new registrations prefer primary", async () => {
-  const wf = fallback(original(), backup);
+  const wf = fallback(original(), creds);
   const input = [pack({ parcels: ready })];
   assert.deepEqual(
     code(wf, "Read primary", input).map((x) => x.json.parcelId),
@@ -76,7 +78,7 @@ test("pinned reads stay with their owner; new registrations prefer primary", asy
   assert.equal(plan(denied(403, "quota_limit_reached")).issue, "quota");
   assert.equal(plan(denied(429)).action, "issue");
 });
-const wf = fallback(original(), backup);
+const wf = fallback(original(), creds);
 function result(p, status = "delivered") {
   return {
     json: {
@@ -129,7 +131,11 @@ function simulate(parcels, override = () => null, w = wf) {
     else if (name === "Get Pending Parcels") out = [pack({ parcels })];
     else
       out = items.map(({ json: p }, item) => {
-        const owner = n.credentials.httpBearerAuth ? "backup" : "primary";
+        const owner = n.credentials?.httpBearerAuth
+          ? n.credentials.httpBearerAuth.id === backup2.id
+            ? "backup2"
+            : "backup"
+          : "primary";
         const kind = name.startsWith("Quota")
           ? "quota"
           : name.startsWith("Lookup ") || name.startsWith("Create ")
@@ -247,4 +253,90 @@ test("avoid losing a denied POST on non-JSON 403, do not switch on quota/timeout
   const timeout = simulate([p], (c) => (c.kind === "ship" ? { error: "timeout" } : null));
   assert.deepEqual(timeout.ship, ["primary:8"]);
   assert.equal(timeout.writes.at(-1).issue, "sync");
+});
+test("third account takes over only after primary and backup both deny, and stays pinned once used", () => {
+  const chain = simulate([parcel("4")], (c) =>
+    c.kind === "ship" && c.owner !== "backup2" ? denied() : null
+  );
+  assert.deepEqual(chain.ship, ["primary:4", "backup:4", "backup2:4"]);
+  assert.equal(chain.writes.at(-1).trackingAccount, "backup2");
+  assert.equal(chain.writes.at(-1).action, "update");
+
+  const quotaChain = simulate([parcel("4")], (c) =>
+    c.kind === "quota" && c.owner !== "backup2" ? denied(401) : null
+  );
+  assert.deepEqual(quotaChain.ship, ["backup2:4"]);
+  assert.equal(quotaChain.writes.at(-1).trackingAccount, "backup2");
+
+  const exhausted = simulate([parcel("4")], (c) => (c.kind === "ship" ? denied() : null));
+  assert.deepEqual(exhausted.ship, ["primary:4", "backup:4", "backup2:4"]);
+  assert.equal(exhausted.writes.at(-1).action, "issue");
+  assert.equal(exhausted.writes.at(-1).issue, "accounts");
+
+  const nonJson = simulate([parcel("4")], (c) =>
+    c.kind !== "ship"
+      ? null
+      : c.owner === "primary"
+        ? denied()
+        : c.owner === "backup"
+          ? { statusCode: 403, body: "Forbidden" }
+          : null
+  );
+  assert.deepEqual(nonJson.ship, ["primary:4", "backup:4", "backup2:4"]);
+});
+
+test("pinned backup2 trackers and ambiguous retries never switch account", () => {
+  const owned = parcel("9", "backup2", "cc");
+  assert.deepEqual(
+    code(wf, "Read backup2", [pack({ parcels: [owned] })]).map((x) => x.json.parcelId),
+    ["9"]
+  );
+  assert.deepEqual(
+    simulate([owned], (c) => (c.kind === "ship" ? denied() : null)).ship,
+    ["backup2:9"]
+  );
+  assert.deepEqual(simulate([parcel("9", "backup2")]).ship, ["backup2:9"]);
+  assert.deepEqual(
+    simulate([parcel("9", "backup2")], (c) => (c.kind === "quota" ? denied(401) : null)).ship,
+    []
+  );
+  const quotaLimited = simulate([parcel("9", "backup2")], (c) =>
+    c.kind === "ship" ? denied(403, "quota_limit_reached") : null
+  );
+  assert.deepEqual(quotaLimited.ship, ["backup2:9"]);
+  assert.equal(quotaLimited.writes.at(-1).issue, "quota");
+});
+
+test("each Ship24 call uses exactly its own account credential; unrelated nodes carry none", () => {
+  const expected = { primary: "original", backup: "second", backup2: "third" };
+    for (const n of wf.nodes) {
+      if (n.parameters?.jsCode) {
+        assert.equal(n.credentials, undefined, n.name);
+        continue;
+      }
+      if (!/^(Lookup|Quota|Create) [a-z0-9]/.test(n.name)) continue;
+      const c = n.credentials || {};
+    const ids = [c.httpBearerAuth?.id, c.httpHeaderAuth?.id].filter(Boolean);
+    assert.equal(ids.length, 1, n.name);
+    const owner = n.name.includes("backup2")
+      ? "backup2"
+      : n.name.includes("backup")
+        ? "backup"
+        : "primary";
+    assert.equal(ids[0], expected[owner], n.name);
+  }
+  const names = wf.nodes.map((n) => n.name);
+  assert.equal(new Set(names).size, names.length);
+  const positions = wf.nodes.map((n) => n.position.join(","));
+  assert.equal(new Set(positions).size, positions.length);
+});
+test("rejects unsupported extra slots and duplicate credentials before touching the graph", () => {
+  assert.throws(
+    () => fallback(original(), [backup, backup2, { id: "fourth", name: "Fourth" }]),
+    /Too many backup accounts/
+  );
+  assert.throws(
+    () => fallback(original(), [backup, { id: "second", name: "Same account" }]),
+    /Duplicate backup credentials/
+  );
 });

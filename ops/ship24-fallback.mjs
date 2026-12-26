@@ -10,20 +10,21 @@ function failure(r){
  if([401,403].includes(r.statusCode))return 'accounts';
  return 'sync';
 }`;
-function budget(source, owner) {
+function budget(source, owner, nextOwner) {
   return `${classify}
  const r=parse($input.first().json);
  const quotas=r.body?.data?.quotas;
  const plan=Array.isArray(quotas)?quotas.find(q=>q?.plan?.type==='per-shipment'):null;
  const q=plan?.quota;
  let left=q?.remaining===null && q.limit===null?Number.MAX_SAFE_INTEGER:q?.remaining;
+ const hasNext=${Boolean(nextOwner)};
  return $('${source}').all().map(({json:p})=>{
    let issue=failure(r);
    if(r.statusCode===200 && Number.isSafeInteger(left)){
      if(left-- > 0)return {json:{...p,pinned:Boolean(p.trackingAccount && p.action!=='fallback'),trackingAccount:'${owner}',action:'claim'}};
      issue='quota';
    }
-   const retry=issue==='accounts' && '${owner}'==='primary' && !p.trackingAccount;
+   const retry=issue==='accounts' && hasNext && !p.pinned;
    return {json:{...p,action:retry?'fallback':'issue',issue}};
  });`;
 }
@@ -53,15 +54,22 @@ function mapResults(source) {
    return {json:{...p,action:'update',trackerId:t.tracker.trackerId,milestone:t.shipment?.statusMilestone||'pending',statusCode:t.shipment?.statusCode||'',events}};
  });`;
 }
-export function fallback(w, credential) {
+export function fallback(w, credentials) {
+  const extras = Array.isArray(credentials) ? credentials : [credentials];
+  if (!extras.length || extras.some((c) => !c?.id)) throw Error("Invalid credentials");
+  if (extras.length > 2) throw Error("Too many backup accounts");
+  if (new Set(extras.map((c) => c.id)).size !== extras.length)
+    throw Error("Duplicate backup credentials");
+  const accounts = ["primary", ...extras.map((_, i) => (i === 0 ? "backup" : `backup${i + 1}`))];
+  const credentialByAccount = Object.fromEntries(accounts.slice(1).map((a, i) => [a, extras[i]]));
+  const nextAccount = (owner) => accounts[accounts.indexOf(owner) + 1] || null;
   const node = (name) => w.nodes.find((n) => n.name === name);
-  if (!credential?.id || !node("Has shipments") || node("Read primary"))
-    throw Error("Unexpected EMS workflow");
+  if (!node("Has shipments") || node("Read primary")) throw Error("Unexpected EMS workflow");
   const quota = node("Ship24 Quota"),
     track = node("Ship24 Track"),
     update = node("Update EMS Tracker");
-  if (!quota || !track || !update || track.credentials.httpHeaderAuth.id === credential.id)
-    throw Error("Invalid credentials");
+  if (!quota || !track || !update) throw Error("Invalid credentials");
+  if (extras.some((c) => c.id === track.credentials.httpHeaderAuth.id)) throw Error("Invalid credentials");
   const old = [
     "Ship24 Quota",
     "Ship24 Track",
@@ -88,8 +96,8 @@ export function fallback(w, credential) {
   function request(from, name, template, owner, x, y) {
     add(from, name, template, x, y);
     const n = node(name);
-    if (owner === "backup") {
-      n.credentials = { httpBearerAuth: credential };
+    if (owner !== "primary") {
+      n.credentials = { httpBearerAuth: credentialByAccount[owner] };
       n.parameters.genericAuthType = "httpBearerAuth";
     }
     Object.assign(n.parameters.options, {
@@ -115,15 +123,13 @@ export function fallback(w, credential) {
       0,
       y
     );
-  for (const [owner, y] of [
-    ["primary", -440],
-    ["backup", -220],
-  ]) {
+  accounts.forEach((owner, i) => {
+    const y = -660 + i * 220;
     const reads = select("Read " + owner, `p.trackerId && p.trackingAccount==='${owner}'`, y);
     const lookup = request(reads, "Lookup " + owner, track, owner, 1, y);
     const results = code(lookup, "Lookup results " + owner, mapResults(reads), 2, y);
     add(results, "Apply " + owner, update, 3, y);
-  }
+  });
   // Do not carry shipping data, headers or error bodies into the admin warning.
   const filter = (source, name, condition, x, y) =>
     code(
@@ -133,11 +139,14 @@ export function fallback(w, credential) {
       x,
       y
     );
-  function register(source, owner, suffix, x, y) {
+  // Give every register branch its own row so the canvas stays readable.
+  let row = 0;
+  const nextRow = () => 210 + row++ * 320;
+  function register(source, owner, suffix, x, y, nextOwner) {
     // The quota endpoint is rate limited: send one item, not one request per parcel.
     const one = code(source, "Check plan " + suffix, "return [{json:{}}];", x, y);
     const q = request(one, "Quota " + suffix, quota, owner, x + 1, y);
-    const plan = code(q, "Budget " + suffix, budget(source, owner), x + 2, y);
+    const plan = code(q, "Budget " + suffix, budget(source, owner, nextOwner), x + 2, y);
     const warn = filter(plan, "Budget issues " + suffix, "p.action==='issue'", x + 3, y - 160);
     add(warn, "Report budget " + suffix, update, x + 4, y - 160);
     const jobs = filter(plan, "Claims " + suffix, "p.action==='claim'", x + 3, y);
@@ -157,32 +166,52 @@ export function fallback(w, credential) {
       save,
       "Denied " + suffix,
       `const released=new Set($input.all().filter(i=>i.json.released===true).map(i=>i.json.parcelId));
+     const next='${nextOwner || ""}';
      return $('${mapped}').all().filter(i=>i.json.action==='reject').map(({json:p})=>({json:{...p,
-       action:'${owner}'==='primary' && !p.pinned && p.issue==='accounts' && released.has(p.parcelId)?'fallback':'issue'}}));`,
+       ...(next && !p.pinned && p.issue==='accounts' && released.has(p.parcelId)
+         ? {action:'fallback',trackingAccount:''} : {action:'issue'})}}));`,
       x + 9,
       y
     );
     const bad = filter(rejected, "Unresolved " + suffix, "p.action==='issue'", x + 10, y - 160);
     add(bad, "Report denial " + suffix, update, x + 11, y - 160);
-    if (owner === "primary") {
-      const denied = filter(rejected, "Denied by primary", "p.action==='fallback'", x + 10, y);
-      register(denied, "backup", "backup after denial", x + 11, y);
+    if (nextOwner) {
+      const denied = filter(rejected, "Denied by " + suffix, "p.action==='fallback'", x + 10, y);
+      register(
+        denied,
+        nextOwner,
+        `${nextOwner}-after-${suffix}`,
+        x + 11,
+        nextRow(),
+        nextAccount(nextOwner)
+      );
       const unavailable = filter(
         plan,
-        "Primary unavailable",
+        "Unavailable " + suffix,
         "p.action==='fallback'",
         x + 3,
-        y + 360
+        y + 420
       );
-      register(unavailable, "backup", "backup", x + 4, y + 360);
+      register(
+        unavailable,
+        nextOwner,
+        `${nextOwner}-quota-${suffix}`,
+        x + 4,
+        nextRow(),
+        nextAccount(nextOwner)
+      );
     }
   }
-  // Retry an ambiguous backup POST on its original account. Branches execute
+  // Retry an ambiguous POST on its original account. Branches execute
   // sequentially (n8n v1); the next branch gets a fresh quota after any writes.
-  const retry = select("Pending backup", `!p.trackerId && p.trackingAccount==='backup'`, 1300);
-  register(retry, "backup", "backup retry", 1, 1300);
-  const fresh = select("New shipments", `!p.trackerId && p.trackingAccount!=='backup'`, 210);
-  register(fresh, "primary", "primary", 1, 210);
+  const freshRow = nextRow();
+  accounts.forEach((owner, i) => {
+    const y = 4000 + i * 220;
+    const retry = select("Pending " + owner, `!p.trackerId && p.trackingAccount==='${owner}'`, y);
+    register(retry, owner, `${owner}-retry`, 1, y, null);
+  });
+  const fresh = select("New shipments", "!p.trackerId && p.trackingAccount===''", freshRow);
+  register(fresh, "primary", "primary", 1, freshRow, nextAccount("primary"));
 
   return w;
 }
