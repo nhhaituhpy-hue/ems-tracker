@@ -241,6 +241,12 @@ function initializeSchema(db: Database.Database): void {
 
   // Idempotent migration for Ship24 tracking fields
   const trackingCols: Array<[string, string]> = [
+    ["tracking_issue_at", "ALTER TABLE parcels ADD COLUMN tracking_issue_at TEXT"],
+    ["tracking_issue", "ALTER TABLE parcels ADD COLUMN tracking_issue TEXT NOT NULL DEFAULT ''"],
+    ["tracking_attempt", "ALTER TABLE parcels ADD COLUMN tracking_attempt TEXT NOT NULL DEFAULT ''"],
+    ["tracking_lease_until", "ALTER TABLE parcels ADD COLUMN tracking_lease_until INTEGER NOT NULL DEFAULT 0"],
+    ["tracking_ambiguous", "ALTER TABLE parcels ADD COLUMN tracking_ambiguous INTEGER NOT NULL DEFAULT 0"],
+    ["tracking_account", "ALTER TABLE parcels ADD COLUMN tracking_account TEXT NOT NULL DEFAULT '' CHECK(tracking_account IN ('','primary','backup'))"],
     ["postal_accepted_at", "ALTER TABLE parcels ADD COLUMN postal_accepted_at TEXT"],
     ["tracking_version", "ALTER TABLE parcels ADD COLUMN tracking_version INTEGER NOT NULL DEFAULT 0"],
     ["tracking_milestone", "ALTER TABLE parcels ADD COLUMN tracking_milestone TEXT NOT NULL DEFAULT ''"],
@@ -254,6 +260,12 @@ function initializeSchema(db: Database.Database): void {
       db.exec(ddl);
     }
   }
+  db.exec(`UPDATE parcels SET tracking_account='primary' WHERE tracking_tracker_id != '' AND tracking_account='';
+    CREATE TRIGGER IF NOT EXISTS parcels_reset_account
+    AFTER UPDATE OF tracking_number ON parcels WHEN NEW.tracking_number <> OLD.tracking_number
+    BEGIN
+      UPDATE parcels SET tracking_issue_at=NULL,tracking_issue='',tracking_account='',tracking_attempt='',tracking_lease_until=0,tracking_ambiguous=0 WHERE id=NEW.id;
+    END;`);
   db.exec(`CREATE TRIGGER IF NOT EXISTS parcels_reset_tracking
     AFTER UPDATE OF tracking_number ON parcels WHEN NEW.tracking_number <> OLD.tracking_number
     BEGIN

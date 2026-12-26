@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   BookOpen,
   Camera,
   ChevronDown,
@@ -34,11 +35,13 @@ interface ParcelCounts {
 }
 
 export function ParcelsDashboard({
+  initialTrackingWarnings,
   initialParcels,
   initialCounts,
   canViewAll = true,
   userUnit = "",
 }: {
+  initialTrackingWarnings: { total: number; accounts: number; quota: number } | null;
   initialParcels: ParcelSummaryDTO[];
   initialCounts: ParcelCounts;
   canViewAll?: boolean;
@@ -46,6 +49,7 @@ export function ParcelsDashboard({
 }) {
   const { showToast } = useToast();
   const [parcels, setParcels] = useState<ParcelSummaryDTO[]>(initialParcels);
+  const [warning, setWarning] = useState(initialTrackingWarnings);
   const [counts, setCounts] = useState<ParcelCounts>(initialCounts);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
@@ -81,6 +85,7 @@ export function ParcelsDashboard({
         const data = await res.json();
         setParcels(data.parcels);
         setCounts(data.counts);
+        setWarning(data.trackingWarnings ?? null);
       } finally {
         setLoading(false);
       }
@@ -208,6 +213,17 @@ export function ParcelsDashboard({
 
   return (
     <div>
+      {warning && (
+        <div role="alert" className="alert alert-error" style={{ marginBottom: 16 }}>
+          <AlertTriangle size={18} style={{ flexShrink: 0 }} aria-hidden />
+          <div>
+            <strong>Ship24 chưa đồng bộ được {warning.total} vận đơn.</strong>{" "}
+            {warning.accounts > 0 && "Kiểm tra khóa và quyền truy cập Ship24 trong n8n. "}
+            {warning.quota > 0 && "Kiểm tra hạn mức đăng ký vận đơn. "}
+            Hệ thống sẽ thử lại theo lịch. Xác nhận QR vẫn hoạt động.
+          </div>
+        </div>
+      )}
       <div className="page-header">
         <div>
           <h1>Quản lý bưu kiện EMS</h1>

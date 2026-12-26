@@ -12,6 +12,7 @@ import {
 } from "@/lib/parcels";
 import { getSettings } from "@/lib/settings";
 import { dispatchWebhook } from "@/lib/webhook";
+import { trackingWarnings } from "@/lib/tracking";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     { status, q, from, to, overdueOnly, unit, dateField },
     auth.user
   );
-  return NextResponse.json(result);
+  return NextResponse.json({ ...result, trackingWarnings: trackingWarnings(auth.user.role) });
 }
 
 export async function POST(req: NextRequest) {

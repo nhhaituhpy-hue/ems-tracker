@@ -312,3 +312,100 @@ test("a later notification failure for a replaced number cannot block a correcte
   assert.equal(messages.length, before + 1);
   assert.equal(messages.at(-1).delivery_id, initial.delivery_id);
 });
+test("pin Ship24 owner, reject cross-account results and reset on number change", async () => {
+  const x = make("owner");
+  const get = () => track.listTrackingPending(50).find((p) => p.id === x.parcelId);
+  assert.equal(get().trackingAccount, "");
+  assert.equal(
+    (await track.applyTrackingUpdate({ ...x, trackingAccount: "unknown" })).ignored,
+    "wrong_shipment"
+  );
+  const result = await track.applyTrackingUpdate({
+    ...x,
+    trackingAccount: "backup",
+    milestone: "in_transit",
+  });
+  assert.equal(result.changed, true);
+  assert.equal(get().trackingAccount, "backup");
+  assert.equal(
+    (
+      await track.applyTrackingUpdate({
+        ...x,
+        checkedAt: new Date(Date.now() + 5000).toISOString(),
+      })
+    ).ignored,
+    "wrong_shipment"
+  );
+  await edit("owner", { trackingNumber: "DIFFERENT" });
+  assert.equal(get().trackingAccount, "");
+  const old = make("old");
+  await track.applyTrackingUpdate({ ...old, milestone: "pending" });
+  assert.equal(row("old").tracking_account, "primary");
+});
+test("claim before registration: isolate overlapping batches, retries and ambiguous responses", async () => {
+  const x = make("claim");
+  const req = { ...x, trackerId: "", trackingAccount: "primary", action: "claim", attempt: "run1" };
+  process.env.TRACKING_API_KEY = crypto.randomUUID();
+  async function post(body) {
+    const res = await require("../src/app/api/integrations/tracking/update/route.ts").POST(
+      new NextRequest("http://localhost/", {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "X-Api-Key": process.env.TRACKING_API_KEY },
+      })
+    );
+    return res.json();
+  }
+  assert.equal((await post(req)).claimed, true);
+  assert.equal((await post({ ...req, attempt: "run2" })).claimed, false);
+  assert.equal((await post({ ...req, action: "reject", attempt: "run2" })).released, false);
+  db.prepare("update parcels set tracking_lease_until=0 where id=?").run("claim");
+  assert.equal((await post({ ...req, attempt: "run2", trackingAccount: "backup" })).claimed, false);
+  assert.equal((await post({ ...req, attempt: "run2" })).claimed, true);
+  assert.equal((await post({ ...req, attempt: "run2", action: "reject" })).released, false);
+  assert.equal((await post({ ...x, trackingAccount: "backup" })).result.ignored, "wrong_shipment");
+  const y = make("rejected");
+  const first = { ...req, parcelId: y.parcelId, trackingNumber: y.trackingNumber };
+  assert.equal((await post(first)).claimed, true);
+  assert.equal((await post({ ...first, action: "reject" })).released, true);
+  assert.equal((await post({ ...first, trackingAccount: "backup" })).claimed, true);
+  assert.equal(
+    (await post({ ...y, trackingAccount: "backup", milestone: "pending" })).result.changed,
+    true
+  );
+  assert.equal(
+    (await post({ ...first, action: "reject", trackingAccount: "backup" })).released,
+    false
+  );
+  assert.equal(row("rejected").tracking_account, "backup");
+});
+test("admin sees only active sync failures; QR stays separate and recovery clears warning", async () => {
+  const x = make("issue");
+  const body = { ...x, action: "issue", issue: "accounts", trackingAccount: "", trackerId: "" };
+  process.env.TRACKING_API_KEY = crypto.randomUUID();
+  const res = await require("../src/app/api/integrations/tracking/update/route.ts").POST(
+    new NextRequest("http://localhost/", {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { "X-Api-Key": process.env.TRACKING_API_KEY },
+    })
+  );
+  assert.equal(res.status, 200);
+  assert.equal(row("issue").tracking_milestone, "");
+  assert.equal(track.trackingWarnings("staff"), null);
+  assert.equal(track.trackingWarnings("admin").accounts, 1);
+  await track.applyTrackingUpdate({ ...x, trackingAccount: "primary", milestone: "in_transit" });
+  assert.equal(track.trackingWarnings("admin"), null);
+});
+test("a full window of trackers does not starve new numbers or other accounts", async () => {
+  const x = make("windowNew");
+  const existing = make("windowExisting");
+  db.prepare("UPDATE parcels SET status='cancelled' WHERE id NOT IN (?,?)").run(
+    x.parcelId,
+    existing.parcelId
+  );
+  await track.applyTrackingUpdate({ ...existing, trackingAccount: "backup", milestone: "pending" });
+  assert.equal(track.listTrackingPending(1)[0].id, x.parcelId);
+  track.reportTrackingIssue(x.parcelId, x.trackingNumber, 0, "accounts", new Date().toISOString());
+  assert.equal(track.listTrackingPending(1)[0].id, existing.parcelId);
+});

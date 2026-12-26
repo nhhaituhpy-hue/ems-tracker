@@ -2,6 +2,7 @@ import { ParcelsDashboard } from "@/components/ParcelsDashboard";
 import { canViewAllParcels } from "@/lib/auth";
 import { requirePageUser } from "@/lib/page-auth";
 import { listParcels } from "@/lib/parcels";
+import { trackingWarnings } from "@/lib/tracking";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ export default async function HomePage() {
 
   return (
     <ParcelsDashboard
+      initialTrackingWarnings={trackingWarnings(user.role)}
       initialParcels={parcels}
       initialCounts={counts}
       canViewAll={canViewAll}
