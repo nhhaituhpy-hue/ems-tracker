@@ -1,7 +1,13 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
-import { AlertCircle, Camera, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { AlertCircle, Camera, Keyboard, X } from "lucide-react";
+
+interface ScannerInstance {
+  isScanning?: boolean;
+  stop: () => Promise<void>;
+  clear: () => void;
+}
 
 export function BarcodeScannerModal({
   onDetected,
@@ -14,13 +20,48 @@ export function BarcodeScannerModal({
   const readerId = `ems-barcode-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
+  const [detected, setDetected] = useState("");
+
+  // Keep latest callbacks without restarting the camera on parent re-renders
+  const onDetectedRef = useRef(onDetected);
+  const onCloseRef = useRef(onClose);
+  const handledRef = useRef(false);
+  useEffect(() => {
+    onDetectedRef.current = onDetected;
+  }, [onDetected]);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     let active = true;
-    let scannerInstance: {
-      stop: () => Promise<void>;
-      clear: () => void;
-    } | null = null;
+    let scanner: ScannerInstance | null = null;
+
+    function stopScanner() {
+      if (!scanner) return;
+      const s = scanner;
+      try {
+        if (s.isScanning) {
+          s.stop()
+            .catch(() => {})
+            .finally(() => {
+              try {
+                s.clear();
+              } catch {
+                // ignore
+              }
+            });
+        } else {
+          try {
+            s.clear();
+          } catch {
+            // ignore
+          }
+        }
+      } catch {
+        // ignore "scanner is not running" errors
+      }
+    }
 
     async function start() {
       if (
@@ -40,33 +81,57 @@ export function BarcodeScannerModal({
         );
         if (!active) return;
 
-        const scanner = new Html5Qrcode(readerId, {
+        const F = Html5QrcodeSupportedFormats;
+        const scannerInstance = new Html5Qrcode(readerId, {
           formatsToSupport: [
-            Html5QrcodeSupportedFormats.CODE_128,
-            Html5QrcodeSupportedFormats.CODE_39,
-            Html5QrcodeSupportedFormats.EAN_13,
-            Html5QrcodeSupportedFormats.QR_CODE,
+            F.CODE_128,
+            F.CODE_39,
+            F.CODE_93,
+            F.ITF,
+            F.EAN_13,
+            F.EAN_8,
+            F.UPC_A,
+            F.UPC_E,
+            F.CODABAR,
+            F.QR_CODE,
           ],
+          experimentalFeatures: {
+            useBarCodeDetectorIfSupported: true,
+          },
           verbose: false,
         });
-        scannerInstance = scanner;
+        scanner = scannerInstance as unknown as ScannerInstance;
 
-        await scanner.start(
+        await scannerInstance.start(
           { facingMode: "environment" },
           {
             fps: 10,
-            qrbox: { width: 260, height: 110 },
-            aspectRatio: 1.5,
+            qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
+              const width = Math.floor(Math.min(viewfinderWidth * 0.92, 420));
+              const height = Math.floor(
+                Math.min(Math.max(viewfinderHeight * 0.55, 90), 190)
+              );
+              return {
+                width: Math.max(width, 160),
+                height: Math.max(height, 80),
+              };
+            },
+            aspectRatio: 1.6,
           },
-          (decodedText) => {
+          (decodedText: string) => {
+            if (handledRef.current) return;
             const cleaned = decodedText.trim().toUpperCase();
             if (!cleaned) return;
-            scanner
-              .stop()
-              .catch(() => {})
-              .finally(() => {
-                onDetected(cleaned);
-              });
+            handledRef.current = true;
+            setDetected(cleaned);
+            // Notify the parent immediately; stopping the camera happens in the
+            // background because html5-qrcode can hang or reject when stop() is
+            // awaited inside the decode callback.
+            try {
+              onDetectedRef.current(cleaned);
+            } finally {
+              stopScanner();
+            }
           },
           () => {
             // ignore frame decode misses
@@ -89,20 +154,9 @@ export function BarcodeScannerModal({
 
     return () => {
       active = false;
-      if (scannerInstance) {
-        scannerInstance
-          .stop()
-          .catch(() => {})
-          .finally(() => {
-            try {
-              scannerInstance?.clear();
-            } catch {
-              // ignore
-            }
-          });
-      }
+      stopScanner();
     };
-  }, [onDetected, readerId]);
+  }, [readerId]);
 
   return (
     <div
@@ -136,7 +190,8 @@ export function BarcodeScannerModal({
           ) : (
             <>
               <p className="field-hint">
-                Đưa mã vạch trên biên lai EMS (ví dụ <span className="mono">EE123456789VN</span>) vào khung hình camera.
+                Đưa mã vạch trên biên lai EMS (ví dụ{" "}
+                <span className="mono">EE123456789VN</span>) vào khung hình camera.
               </p>
               <div
                 id={readerId}
@@ -148,17 +203,31 @@ export function BarcodeScannerModal({
                   background: "#18181b",
                 }}
               />
-              {!ready && (
-                <p className="field-hint" style={{ textAlign: "center" }}>
-                  Đang khởi động camera…
+              {detected ? (
+                <p
+                  className="field-hint"
+                  style={{ textAlign: "center", fontWeight: 500 }}
+                >
+                  Đã đọc mã <span className="mono">{detected}</span> — đang xử lý…
                 </p>
+              ) : (
+                !ready && (
+                  <p className="field-hint" style={{ textAlign: "center" }}>
+                    Đang khởi động camera…
+                  </p>
+                )
               )}
             </>
           )}
         </div>
         <div className="modal-footer">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Đóng
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => onCloseRef.current()}
+          >
+            <Keyboard size={15} />
+            Nhập tay
           </button>
         </div>
       </div>

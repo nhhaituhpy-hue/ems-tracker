@@ -117,8 +117,7 @@ export function ParcelsDashboard({
     setFeeInput(p.shippingFee !== null ? String(p.shippingFee) : "");
   }
 
-  async function saveQuickTracking(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitQuickTracking(code: string) {
     if (!trackingTarget) return;
     setSavingTracking(true);
     try {
@@ -127,7 +126,7 @@ export function ParcelsDashboard({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          trackingNumber: trackingInput.trim(),
+          trackingNumber: code.trim(),
           carrier: carrierInput.trim() || "EMS",
           shippingFee: feeNum !== null && Number.isFinite(feeNum) ? feeNum : null,
         }),
@@ -137,7 +136,7 @@ export function ParcelsDashboard({
         showToast(data.error || "Không thể cập nhật mã vận đơn", "error");
         return;
       }
-      showToast("Đã cập nhật mã vận đơn EMS", "success");
+      showToast(`Đã lưu mã vận đơn ${code.trim()}`, "success");
       setTrackingTarget(null);
       fetchParcels();
     } catch {
@@ -145,6 +144,11 @@ export function ParcelsDashboard({
     } finally {
       setSavingTracking(false);
     }
+  }
+
+  async function saveQuickTracking(e: React.FormEvent) {
+    e.preventDefault();
+    await submitQuickTracking(trackingInput);
   }
 
   const chips: Array<{ key: string; label: string; value: number; tone?: string }> = [
@@ -568,7 +572,7 @@ export function ParcelsDashboard({
           onDetected={(code) => {
             setTrackingInput(code);
             setScannerOpen(false);
-            showToast(`Đã quét mã: ${code}`, "success");
+            submitQuickTracking(code);
           }}
           onClose={() => setScannerOpen(false)}
         />
