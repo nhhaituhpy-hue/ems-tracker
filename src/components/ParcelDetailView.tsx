@@ -26,7 +26,7 @@ import {
 import { compressImageFile } from "@/lib/client-image";
 import { formatCurrencyVND, formatDateTimeVN, formatMilestone, formatSenderDisplay } from "@/lib/format";
 import type { ParcelDetailDTO, UserRole } from "@/lib/types";
-import { BarcodeScannerModal } from "./BarcodeScannerModal";
+import { ShippingLabelCapture } from "./ShippingLabelCapture";
 import { StatusBadge } from "./StatusBadge";
 import { ThumbnailStrip } from "./ThumbnailStrip";
 import { useToast } from "./ToastProvider";
@@ -132,6 +132,58 @@ export function ParcelDetailView({
       URL.revokeObjectURL(url);
     };
     img.src = url;
+  }
+
+  async function saveTrackingFromLabel(fields: {
+    trackingNumber: string;
+    carrier: string;
+    shippingFee: number | null;
+  }) {
+    const trackNo = (fields.trackingNumber || trackingNumber).trim();
+    if (!trackNo) {
+      showToast(
+        "Không đọc được mã vận đơn từ ảnh. Anh nhập tay hoặc chụp lại rõ hơn.",
+        "error"
+      );
+      return;
+    }
+    const finalCarrier = (fields.carrier || carrier).trim() || "EMS";
+    const feeNum =
+      fields.shippingFee !== null && fields.shippingFee !== undefined
+        ? fields.shippingFee
+        : shippingFee.trim()
+        ? Number.parseInt(shippingFee.trim(), 10)
+        : null;
+
+    setSavingTracking(true);
+    try {
+      const res = await fetch(`/api/parcels/${parcel.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          trackingNumber: trackNo,
+          carrier: finalCarrier,
+          shippingFee: feeNum !== null && Number.isFinite(feeNum) ? feeNum : null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không thể cập nhật mã vận đơn", "error");
+        return;
+      }
+      setTrackingNumber(trackNo);
+      setCarrier(finalCarrier);
+      if (feeNum !== null && Number.isFinite(feeNum)) {
+        setShippingFee(String(feeNum));
+      }
+      await refreshParcel();
+      setTrackingModal(false);
+      showToast(`Đã lưu vận đơn từ ảnh: ${trackNo}`, "success");
+    } catch {
+      showToast("Lỗi kết nối máy chủ", "error");
+    } finally {
+      setSavingTracking(false);
+    }
   }
 
   async function handleSaveTracking(e: React.FormEvent) {
@@ -880,7 +932,7 @@ export function ParcelDetailView({
                       onClick={() => setScannerOpen(true)}
                     >
                       <Camera size={16} />
-                      <span>Quét</span>
+                      <span>Chụp ảnh</span>
                     </button>
                   </div>
                 </div>
@@ -1296,11 +1348,11 @@ export function ParcelDetailView({
       )}
 
       {scannerOpen && (
-        <BarcodeScannerModal
-          onDetected={(code) => {
-            setTrackingNumber(code);
+        <ShippingLabelCapture
+          parcelId={parcel.id}
+          onApply={async (fields) => {
             setScannerOpen(false);
-            showToast(`Đã quét mã: ${code}`, "success");
+            await saveTrackingFromLabel(fields);
           }}
           onClose={() => setScannerOpen(false)}
         />

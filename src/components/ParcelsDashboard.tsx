@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { formatDateTimeVN, formatSenderDisplay } from "@/lib/format";
 import type { ParcelSummaryDTO } from "@/lib/types";
-import { BarcodeScannerModal } from "./BarcodeScannerModal";
+import { ShippingLabelCapture } from "./ShippingLabelCapture";
 import { DotsSpinner } from "./DotsSpinner";
 import { StatusBadge } from "./StatusBadge";
 import { useToast } from "./ToastProvider";
@@ -117,18 +117,34 @@ export function ParcelsDashboard({
     setFeeInput(p.shippingFee !== null ? String(p.shippingFee) : "");
   }
 
-  async function submitQuickTracking(code: string) {
+  async function submitQuickTracking(
+    code: string,
+    overrides?: { carrier?: string; shippingFee?: number | null }
+  ) {
     if (!trackingTarget) return;
+    const finalCode = code.trim();
+    if (!finalCode) {
+      showToast("Chưa có mã vận đơn. Anh nhập tay hoặc chụp lại ảnh rõ hơn.", "error");
+      return;
+    }
     setSavingTracking(true);
     try {
-      const feeNum = feeInput.trim() ? Number.parseInt(feeInput.trim(), 10) : null;
+      const feeNum =
+        overrides && overrides.shippingFee !== undefined
+          ? overrides.shippingFee
+          : feeInput.trim()
+          ? Number.parseInt(feeInput.trim(), 10)
+          : null;
+      const finalCarrier =
+        (overrides?.carrier && overrides.carrier.trim()) || carrierInput.trim() || "EMS";
       const res = await fetch(`/api/parcels/${trackingTarget.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          trackingNumber: code.trim(),
-          carrier: carrierInput.trim() || "EMS",
-          shippingFee: feeNum !== null && Number.isFinite(feeNum) ? feeNum : null,
+          trackingNumber: finalCode,
+          carrier: finalCarrier,
+          shippingFee:
+            feeNum !== null && Number.isFinite(feeNum) ? feeNum : null,
         }),
       });
       const data = await res.json();
@@ -136,7 +152,7 @@ export function ParcelsDashboard({
         showToast(data.error || "Không thể cập nhật mã vận đơn", "error");
         return;
       }
-      showToast(`Đã lưu mã vận đơn ${code.trim()}`, "success");
+      showToast(`Đã lưu mã vận đơn ${finalCode}`, "success");
       setTrackingTarget(null);
       fetchParcels();
     } catch {
@@ -509,11 +525,11 @@ export function ParcelsDashboard({
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      title="Quét mã vạch bằng camera"
+                      title="Chụp ảnh vận đơn để tự đọc mã và thông tin"
                       onClick={() => setScannerOpen(true)}
                     >
                       <Camera size={16} />
-                      <span>Quét</span>
+                      <span>Chụp ảnh</span>
                     </button>
                   </div>
                 </div>
@@ -567,12 +583,20 @@ export function ParcelsDashboard({
         </div>
       )}
 
-      {scannerOpen && (
-        <BarcodeScannerModal
-          onDetected={(code) => {
-            setTrackingInput(code);
+      {scannerOpen && trackingTarget && (
+        <ShippingLabelCapture
+          parcelId={trackingTarget.id}
+          onApply={async (fields) => {
+            if (fields.trackingNumber) setTrackingInput(fields.trackingNumber);
+            if (fields.carrier) setCarrierInput(fields.carrier);
+            if (fields.shippingFee !== null) {
+              setFeeInput(String(fields.shippingFee));
+            }
             setScannerOpen(false);
-            submitQuickTracking(code);
+            await submitQuickTracking(fields.trackingNumber, {
+              carrier: fields.carrier || undefined,
+              shippingFee: fields.shippingFee,
+            });
           }}
           onClose={() => setScannerOpen(false)}
         />
