@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import sharp from "sharp";
 import { MAX_UPLOAD_BYTES } from "./storage";
 
@@ -23,9 +24,36 @@ export async function downloadPhoto(raw: string) {
       !cdnDomains.some(domain => url.hostname.endsWith(`.${domain}`))) {
     throw new PhotoError("Nguồn ảnh chưa được hỗ trợ (IMG-HOST).");
   }
-  const response = await fetch(url, {
-    redirect: "error", signal: AbortSignal.timeout(10_000), cache: "no-store", credentials: "omit",
+  // Request the original representation as in the Sale bill worker. A 202 is not
+  // evidence of image bytes. Retry only this GET, within one shared deadline.
+  const signal = AbortSignal.timeout(12_000);
+  const request = () => fetch(url, {
+    headers: { "Accept-Encoding": "identity" },
+    redirect: "error", signal, cache: "no-store", credentials: "omit",
   });
+  let response = await request();
+  for (const delay of [1000, 4000]) {
+    if (response.status !== 202) break;
+    const retryAfter = response.headers.get("retry-after")?.trim();
+    let ms = delay;
+    if (retryAfter) {
+      const requested = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+      if (requested >= 12_000) break;
+      if (Number.isFinite(requested)) ms = Math.max(delay, requested);
+    }
+    await response.body?.cancel();
+    try {
+      await wait(ms, undefined, { signal });
+    } catch (err) {
+      signal.throwIfAborted();
+      throw err;
+    }
+    response = await request();
+  }
+  if (response.status === 202) {
+    await response.body?.cancel();
+    throw new PhotoError("Zalo vẫn trả về HTTP 202, chưa lấy được ảnh (CDN-202).");
+  }
   const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   const declared = type === "image/jpg" ? "image/jpeg" : type;
   const binary = !declared || declared === "application/octet-stream" || declared === "binary/octet-stream";
@@ -56,11 +84,9 @@ export async function downloadPhoto(raw: string) {
   const buffer = Buffer.concat(chunks, size);
   const mime = ["image/jpeg", "image/png", "image/webp", "image/gif"].find(m => matchesMime(buffer, m));
   if (!mime || (!binary && mime !== declared)) throw new PhotoError("Dữ liệu không khớp định dạng ảnh (IMG-DATA).");
-  if (binary) {
-    // Some Zalo CDN responses have only a generic type. Do not trust the filename.
-    await sharp(buffer, { limitInputPixels: 40_000_000, failOn: "warning" })
-      .resize({ width: 256, height: 256, fit: "inside" }).png().toBuffer()
-      .catch(() => { throw new PhotoError("Ảnh tải về bị lỗi hoặc độ phân giải quá lớn (IMG-DECODE)."); });
-  }
+  // A valid Content-Type or file signature alone cannot rule out a corrupt image.
+  await sharp(buffer, { limitInputPixels: 40_000_000, failOn: "warning" })
+    .resize({ width: 256, height: 256, fit: "inside" }).png().toBuffer()
+    .catch(() => { throw new PhotoError("Ảnh bị lỗi hoặc độ phân giải quá lớn (IMG-DECODE)."); });
   return { buffer, mime };
 }

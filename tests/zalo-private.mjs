@@ -30,6 +30,7 @@ require.extensions[".ts"] = (mod, file) => {
     file
   );
 };
+const jpeg = await require("sharp")({create:{width:720,height:480,channels:3,background:"white"}}).jpeg().toBuffer();
 const db = require("../src/lib/db.ts").getDb();
 const { NextRequest } = require("next/server");
 const station = { action: "otp", chatType: "GROUP", chatId: "station", senderId: "alice" };
@@ -127,8 +128,9 @@ test("typos, forged codes, and rotating DM ids do not evade per-sender limits", 
   clock += 60_000;
   assert.deepEqual(await send(station), silent);
 });
-const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
+const brokenJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
 const fields = {
+  imageQuality: "readable",
   trackingNumber: "ee 123456789vn", carrier: "EMS", shippingFee: "27.000đ", sentDate: "02/01/2024",
   senderName: "An", recipientName: "Bình", senderPhone: "0900000000", recipientAddress: "private address", notes: "secret notes",
 };
@@ -230,7 +232,7 @@ test("Zalo CDN binary or absent content type: decode actual image, not URL suffi
     const loaded = await downloadPhoto(photoUrl);
     assert.equal(loaded.mime,"image/png");
     assert.deepEqual(loaded.buffer,png);
-    for(const invalid of [jpeg, Buffer.from("<html>not photo</html>"),png.subarray(0,48)]) {
+    for(const invalid of [brokenJpeg, Buffer.from("<html>not photo</html>"),png.subarray(0,48)]) {
       globalThis.fetch = async () => new Response(invalid,{headers});
       await assert.rejects(downloadPhoto(photoUrl));
     }
@@ -246,6 +248,169 @@ test("Zalo CDN binary or absent content type: decode actual image, not URL suffi
   assert.equal(parcels().length,0);
 });
 
+test("blurry or unrelated images are discarded even with plausible IDs; a replacement uses the same chat only", async () => {
+  await authorize();
+  for (const [quality,notice] of [["blurry",/mờ/i],["not_label",/không nhận diện/i]]) {
+    fixtures({...fields,imageQuality:quality});
+    const {text}=await photo();
+    assert.match(text,notice);assert.match(text,/gửi lại ảnh khác/i);
+    assert.doesNotMatch(text,/xác nhận|EE123456789VN|ems otp|secret/i);
+    assert.equal(proposals().length,0);
+    assert.equal(parcels().length,0);
+    const count=calls.length;
+    await photo({chatId:"other"});await photo({senderId:"other"});
+    assert.equal(calls.length,count);
+  }
+  fixtures();
+  previewCode(await photo());
+  assert.equal(calls.length,6);
+  assert.equal(parcels().length,0);
+});
+
+test("corrupt or unsupported image asks for a new photo without OCR; replacements are bounded", async () => {
+  await authorize();
+  let downloads=0;
+  globalThis.fetch=async url=>{
+    assert.equal(String(url),photoUrl);
+    downloads++;
+    return new Response(brokenJpeg,{headers:{"content-type":downloads===1?"image/tiff":"image/jpeg"}});
+  };
+  for (let remaining=2;remaining>=0;remaining--) {
+    const {text}=await photo();
+    assert.match(text,remaining===2?/IMG-TYPE/:/IMG-DECODE/);
+    assert.match(text,/JPG.*PNG/i);assert.match(text,/gửi lại ảnh khác/i);
+    if (remaining) assert.doesNotMatch(text,/ems otp/);else assert.match(text,/ems otp/);
+    assert.equal(proposals().length,0);
+  }
+  await photo();assert.equal(downloads,3);
+});
+
+test("unreadable tracking number prompts replacement; the initial deadline cannot be extended", async()=>{
+  await authorize();clock+=14*60_000;fixtures({...fields,trackingNumber:""});
+  const {text}=await photo();assert.match(text,/không đọc được mã/i);assert.match(text,/gửi lại ảnh khác/i);
+  assert.equal(proposals().length,0);
+  clock+=60_001;assert.match((await photo()).text,/ems otp/);assert.equal(calls.length,2);
+});
+
+test("unrecognized OCR output asks for another picture, not a guessed shipment", async()=>{
+  await authorize();
+  globalThis.fetch = async url => String(url) === photoUrl
+    ? new Response(jpeg,{headers:{"content-type":"image/jpeg"}})
+    : Response.json({choices:[{message:{content:"not readable"}}]});
+  const result=await photo();
+  assert.match(result.text,/gửi lại ảnh khác/i);assert.doesNotMatch(result.text,/ems otp|xác nhận/i);
+  assert.equal(proposals().length,0);
+  fixtures();previewCode(await photo());
+});
+
+test("EMS storage failure stops before Gemini and discloses no internal information", async()=>{
+  await authorize();fixtures();
+  db.exec(`CREATE TRIGGER fail_stage BEFORE UPDATE OF image ON zalo_ems_private WHEN NEW.image IS NOT NULL
+    BEGIN SELECT RAISE(ABORT,'db-private-error'); END`);
+  try {
+    const {text}=await photo();assert.match(text,/IMG-STORE/);assert.doesNotMatch(text,/db-private-error/);
+    assert.equal(calls.length,1);assert.equal(proposals().length,0);
+  }finally{db.exec("DROP TRIGGER fail_stage");}
+});
+
+test("EMS commits the private original before Gemini; preview and final receipt reuse the exact stored bytes", async () => {
+  const Reader = require("better-sqlite3");
+  const reader = new Reader(process.env.DATABASE_PATH, {readonly:true,fileMustExist:true});
+  const png = await require("sharp")({create:{width:320,height:180,channels:3,background:"white"}}).png().toBuffer();
+  let downloads=0, reads=0, staged, requestBytes;
+  try {
+    await authorize();
+    globalThis.fetch = async (url, init) => {
+      if (String(url)===photoUrl) {
+        downloads++;
+        return new Response(png, {headers:{"content-type":"image/png"}});
+      }
+      reads++;
+      staged=reader.prepare("SELECT kind, image, payload, expires FROM zalo_ems_private WHERE image IS NOT NULL").get();
+      requestBytes=JSON.parse(init.body).messages[0].content[1].image_url.url;
+      return Response.json({choices:[{message:{content:JSON.stringify(fields)}}]});
+    };
+    const reply=await photo();
+    assert.ok(staged,"no committed image on EMS when Gemini started");
+    assert.equal(staged.kind,"processing");
+    assert.ok(staged.expires > clock);
+    assert.doesNotMatch(staged.payload,/https|zdn|secret/);
+    assert.deepEqual(staged.image,png);
+    assert.equal(requestBytes,`data:image/png;base64,${staged.image.toString("base64")}`);
+    assert.equal(parcels().length,0);
+    assert.equal(reader.prepare("SELECT count(*) FROM attachments").pluck().get(),0);
+    const code=previewCode(reply);
+    assert.deepEqual(proposals()[0].image,staged.image);
+    assert.match((await decide(code)).text,/Đã tạo/);
+    const file=reader.prepare("SELECT storage_filename FROM attachments WHERE parcel_id=?").pluck().get(parcels()[0].id);
+    assert.deepEqual(readFileSync(join(dir,"uploads",file)),staged.image);
+    assert.equal(proposals().length,0);
+    assert.equal(downloads,1);assert.equal(reads,1);
+  } finally {reader.close();}
+});
+
+test("CDN-202 retries the signed URL only; one OTP, one OCR and no auto-save", async () => {
+  await authorize();
+  let downloads = 0, reads = 0;
+  const image = await require("sharp")({create:{width:120,height:90,channels:3,background:"white"}}).jpeg().toBuffer();
+  globalThis.fetch = async (url, init) => {
+    if (String(url) === photoUrl) {
+      assert.equal(init.redirect, "error");
+      assert.equal(init.credentials, "omit");
+      assert.equal(new Headers(init.headers).get("accept-encoding"), "identity");
+      assert.equal(init.cache, "no-store");
+      assert.equal(new Headers(init.headers).has("Authorization"), false);
+      downloads++;
+      if (downloads === 1) return new Response(null,{status:202,headers:{location:"https://untrusted.invalid"}});
+      if (downloads === 2) return Response.json({pending:true},{status:202});
+      return new Response(image,{headers:{"content-type":"application/octet-stream"}});
+    }
+    assert.equal(String(url),"https://ocr.invalid/v1/chat/completions");
+    reads++;
+    assert.equal(JSON.parse(init.body).messages[0].content[1].image_url.url, `data:image/jpeg;base64,${image.toString("base64")}`);
+    return Response.json({choices:[{message:{content:JSON.stringify(fields)}}]});
+  };
+  const event = {messageId:"pending202"};
+  const [result, replay] = await Promise.all([photo(event),photo(event)]);
+  previewCode(result);
+  assert.deepEqual(replay,silent);
+  assert.equal(downloads,3);
+  assert.equal(reads,1);
+  assert.equal(parcels().length,0);
+  assert.equal(proposals().length,1);
+});
+
+test("CDN-202 persists: exactly three downloads, no OCR or new OTP inside retry", async () => {
+  await authorize();
+  const signals = new Set();
+  let tries=0, discarded=0;
+  globalThis.fetch = async (u, opts) => {
+    assert.equal(String(u),photoUrl);
+    signals.add(opts.signal);
+    tries++;
+    return new Response(new ReadableStream({cancel(){ discarded++; }}),{status:202});
+  };
+  const result=await photo();
+  assert.match(result.text,/CDN-202/);
+  assert.doesNotMatch(result.text,/secret|zdn|https/);
+  assert.equal(tries,3);assert.equal(discarded,3);assert.equal(signals.size,1);
+  assert.equal(parcels().length,0);assert.equal(proposals().length,0);
+  await photo();assert.equal(tries,3);
+});
+
+test("CDN-202 respects long Retry-After and does not follow a location or run OCR", async () => {
+  let attempts=0;
+  await authorize();
+  globalThis.fetch = async () => {
+    attempts++;
+    return new Response("not ready", {status:202,headers:{"Retry-After":"90",location:"https://example.org"}});
+  };
+  const {text}=await photo();
+  assert.equal(attempts,1);
+  assert.match(text,/CDN-202/);
+  assert.equal(proposals().length,0);
+});
+
 test("private failure distinguishes CDN, size and OCR without disclosing signed links; spent grants are cleared", async () => {
   for (const [status, headers, result] of [
     [403, {}, /CDN-403/], [200, {"content-type":"text/html"}, /IMG-TYPE/],
@@ -259,9 +424,10 @@ test("private failure distinguishes CDN, size and OCR without disclosing signed 
     };
     const {text} = await photo();
     assert.match(text, result);
-    assert.match(text, /@Bot Auto TUH ems otp/);
+    const replaceable = status === 200 && headers["content-type"] !== "image/jpeg" || !!headers["content-length"];
+    assert.match(text, replaceable ? /gửi lại ảnh khác/ : /@Bot Auto TUH ems otp/);
     assert.doesNotMatch(text, /secret|https|zdn|private content/);
-    assert.equal(db.prepare("SELECT count(*) FROM zalo_ems_private WHERE kind IN ('grant','processing','proposal')").pluck().get(),0);
+    assert.equal(db.prepare("SELECT count(*) FROM zalo_ems_private WHERE kind IN ('grant','processing','proposal')").pluck().get(),replaceable ? 1 : 0);
     assert.equal(parcels().length,0);
     clock += 60_000;
   }
@@ -290,7 +456,7 @@ test("one authorized photo wins; only a private minimal proposal is staged", asy
   assert.equal(row.expires, clock + 600_000);
 });
 
-test("failed download or illegible number consumes the grant without persisting or disclosing raw data", async () => {
+test("failed untrusted link consumes the grant; illegible number permits a safe replacement", async () => {
   await authorize();
   const failed = await photo({ photoUrl: "https://example.org/secret" });
   assert.match(failed.text, /@Bot Auto TUH ems otp/);
@@ -301,7 +467,7 @@ test("failed download or illegible number consumes the grant without persisting 
   fixtures({ ...fields, trackingNumber: "SECRET" });
   assert.doesNotMatch((await photo()).text, /secret|xác nhận|zdn/i);
   await photo();
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
   assert.deepEqual(proposals(), []);
 });
 const decide = (code, overrides) => send({ ...dm, action: "confirm", code, ...overrides });
@@ -313,6 +479,7 @@ async function propose() {
 const incorrect = code => code === "000000" ? "FFFFFF" : "000000";
 
 test("exact private confirmation creates once with real file + watch; duplicate returns no parcel metadata", async () => {
+  const initialFiles = readdirSync(dir).includes("uploads") ? readdirSync(join(dir,"uploads")).length : 0;
   const code = await propose();
   for (const bad of [code + "F", "ZZZZZZ", code + " ", code.slice(1)]) {
     assert.deepEqual(await decide(bad), silent);
@@ -343,7 +510,7 @@ test("exact private confirmation creates once with real file + watch; duplicate 
   assert.match(duplicate.text, /đã có/i);
   assert.ok(!duplicate.text.includes(parcel.code) && !duplicate.text.includes(parcel.status_token));
   assert.equal(parcels().length, 1);
-  assert.equal(readdirSync(join(dir, "uploads")).length, 1);
+  assert.equal(readdirSync(join(dir, "uploads")).length, initialFiles + 1);
   assert.deepEqual(proposals(), []);
 });
 
