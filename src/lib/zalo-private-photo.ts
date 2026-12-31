@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { MAX_UPLOAD_BYTES } from "./storage";
 
 const cdnDomains = ["zaloapp.com", "zalo.me", "zaloapp.vn", "zaloapp.net", "zdn.vn", "zaloapp.com.vn"];
@@ -12,21 +13,30 @@ function matchesMime(buffer: Buffer, mime: string) {
   }
 }
 
+// Only these fixed messages may be returned to the originating chat. Never include the URL.
+export class PhotoError extends Error {}
+
 export async function downloadPhoto(raw: string) {
-  const url = new URL(raw);
+  const url = URL.parse(raw);
+  if (!url) throw new PhotoError("Liên kết ảnh không hợp lệ (IMG-URL).");
   if (url.protocol !== "https:" || url.username || url.password || url.port ||
       !cdnDomains.some(domain => url.hostname.endsWith(`.${domain}`))) {
-    throw new Error("Invalid Zalo photo URL");
+    throw new PhotoError("Nguồn ảnh chưa được hỗ trợ (IMG-HOST).");
   }
   const response = await fetch(url, {
     redirect: "error", signal: AbortSignal.timeout(10_000), cache: "no-store", credentials: "omit",
   });
   const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-  const mime = type === "image/jpg" ? "image/jpeg" : type;
-  if (response.status !== 200 || !response.body || !mime || !/^image\/(jpeg|png|webp|gif)$/.test(mime) ||
+  const declared = type === "image/jpg" ? "image/jpeg" : type;
+  const binary = !declared || declared === "application/octet-stream" || declared === "binary/octet-stream";
+  if (response.status !== 200 || !response.body || (!binary && !/^image\/(jpeg|png|webp|gif)$/.test(declared)) ||
       Number(response.headers.get("content-length")) > MAX_UPLOAD_BYTES) {
     await response.body?.cancel();
-    throw new Error("Invalid photo response");
+    if (response.status !== 200) throw new PhotoError(`Không tải được ảnh từ Zalo (CDN-${response.status}).`);
+    if (Number(response.headers.get("content-length")) > MAX_UPLOAD_BYTES) {
+      throw new PhotoError("Ảnh vượt 5 MB. Hãy tắt HD khi gửi lại (IMG-SIZE).");
+    }
+    throw new PhotoError("Zalo không trả về định dạng ảnh hỗ trợ (IMG-TYPE).");
   }
 
   // Bound decoded bytes even for compressed or chunked responses.
@@ -39,11 +49,18 @@ export async function downloadPhoto(raw: string) {
     size += value.byteLength;
     if (size > MAX_UPLOAD_BYTES) {
       await reader.cancel();
-      throw new Error("Oversized photo");
+      throw new PhotoError("Ảnh vượt 5 MB. Hãy tắt HD khi gửi lại (IMG-SIZE).");
     }
     chunks.push(value);
   }
   const buffer = Buffer.concat(chunks, size);
-  if (!matchesMime(buffer, mime)) throw new Error("Invalid photo signature");
+  const mime = ["image/jpeg", "image/png", "image/webp", "image/gif"].find(m => matchesMime(buffer, m));
+  if (!mime || (!binary && mime !== declared)) throw new PhotoError("Dữ liệu không khớp định dạng ảnh (IMG-DATA).");
+  if (binary) {
+    // Some Zalo CDN responses have only a generic type. Do not trust the filename.
+    await sharp(buffer, { limitInputPixels: 40_000_000, failOn: "warning" })
+      .resize({ width: 256, height: 256, fit: "inside" }).png().toBuffer()
+      .catch(() => { throw new PhotoError("Ảnh tải về bị lỗi hoặc độ phân giải quá lớn (IMG-DECODE)."); });
+  }
   return { buffer, mime };
 }

@@ -108,7 +108,7 @@ test("OTP is bound to station + sender, single use, expires in five minutes", as
   await photo(bob);
   await photo({ chatId: "dm-other" });
   clock += 600_000;
-  assert.match((await photo()).text, /@VOR TUH Bot ems otp/);
+  assert.match((await photo()).text, /@Bot Auto TUH ems otp/);
   assert.deepEqual(calls, []);
 });
 
@@ -221,6 +221,52 @@ function previewCode(reply) {
   return code;
 }
 
+test("Zalo CDN binary or absent content type: decode actual image, not URL suffix; reject invalid data", async () => {
+  const sharp = require("sharp");
+  const { downloadPhoto } = require("../src/lib/zalo-private-photo.ts");
+  const png = await sharp({create:{width:320,height:160,channels:3,background:"white"}}).png().toBuffer();
+  for(const headers of [{"content-type":"application/octet-stream"},{}, {"content-type":"binary/octet-stream"}]) {
+    globalThis.fetch = async () => new Response(png,{headers});
+    const loaded = await downloadPhoto(photoUrl);
+    assert.equal(loaded.mime,"image/png");
+    assert.deepEqual(loaded.buffer,png);
+    for(const invalid of [jpeg, Buffer.from("<html>not photo</html>"),png.subarray(0,48)]) {
+      globalThis.fetch = async () => new Response(invalid,{headers});
+      await assert.rejects(downloadPhoto(photoUrl));
+    }
+  }
+  await authorize();
+  globalThis.fetch = async (url,o) => {
+    if(String(url)===photoUrl)return new Response(png,{headers:{"content-type":"application/octet-stream"}});
+    assert.equal(String(url),"https://ocr.invalid/v1/chat/completions");
+    assert.ok(JSON.parse(o.body).messages[0].content[1].image_url.url.startsWith("data:image/png;base64,"));
+    return Response.json({choices:[{message:{content:JSON.stringify(fields)}}]});
+  };
+  previewCode(await photo());
+  assert.equal(parcels().length,0);
+});
+
+test("private failure distinguishes CDN, size and OCR without disclosing signed links; spent grants are cleared", async () => {
+  for (const [status, headers, result] of [
+    [403, {}, /CDN-403/], [200, {"content-type":"text/html"}, /IMG-TYPE/],
+    [200, {"content-type":"image/jpeg", "content-length":String(6*1024*1024)}, /5 MB/],
+    [200, {"content-type":"image/jpeg"}, /OCR-FAIL/],
+  ]) {
+    await authorize();
+    globalThis.fetch = async url => {
+      if (String(url)===photoUrl) return new Response(jpeg,{status,headers});
+      throw Error("private content secret");
+    };
+    const {text} = await photo();
+    assert.match(text, result);
+    assert.match(text, /@Bot Auto TUH ems otp/);
+    assert.doesNotMatch(text, /secret|https|zdn|private content/);
+    assert.equal(db.prepare("SELECT count(*) FROM zalo_ems_private WHERE kind IN ('grant','processing','proposal')").pluck().get(),0);
+    assert.equal(parcels().length,0);
+    clock += 60_000;
+  }
+});
+
 test("one authorized photo wins; only a private minimal proposal is staged", async () => {
   fixtures();
   const denied = { messageId: "denied-photo" };
@@ -247,7 +293,7 @@ test("one authorized photo wins; only a private minimal proposal is staged", asy
 test("failed download or illegible number consumes the grant without persisting or disclosing raw data", async () => {
   await authorize();
   const failed = await photo({ photoUrl: "https://example.org/secret" });
-  assert.match(failed.text, /@VOR TUH Bot ems otp/);
+  assert.match(failed.text, /@Bot Auto TUH ems otp/);
   await photo();
   assert.deepEqual(calls, []);
   clock += 60_000;

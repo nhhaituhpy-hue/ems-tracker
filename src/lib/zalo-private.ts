@@ -3,7 +3,7 @@ import { getDb } from "./db";
 import { createWatch } from "./ems-watch";
 import { deleteUploadFile } from "./storage";
 import { readLabel } from "./label-ocr";
-import { downloadPhoto } from "./zalo-private-photo";
+import { downloadPhoto, PhotoError } from "./zalo-private-photo";
 
 type Event = {
   chatType: "GROUP" | "PRIVATE";
@@ -46,7 +46,7 @@ function proof(id: string, code: string) {
   return createHmac("sha256", process.env.ZALO_EMS_API_KEY!.trim()).update(id + code).digest("hex");
 }
 
-const restart = "Trong nhóm Đài, gửi @VOR TUH Bot ems otp để lấy mã mới.";
+const restart = "Trong nhóm Đài, gửi @Bot Auto TUH ems otp để lấy mã mới.";
 
 function matches(id: string, code: string, expected?: string) {
   return !!expected && expected.length === 64 &&
@@ -149,9 +149,12 @@ export async function handlePrivateEvent(raw: unknown): Promise<Reply> {
 }
 
 async function stagePhoto(id: string, chat: string, ticket: string, url: string): Promise<Reply> {
+  let stage = "download";
   try {
     const { buffer, mime } = await downloadPhoto(url);
+    stage = "ocr";
     const { fields } = await readLabel(buffer, mime);
+    stage = "preview";
     const { trackingNumber, sentDate, senderName, recipientName, carrier } = fields;
     if (!/^(?=.*\d)[A-Z0-9][A-Z0-9-]{4,38}[A-Z0-9]$/.test(trackingNumber)) {
       return { text: `Không đọc được mã vận đơn. ${restart}` };
@@ -174,7 +177,18 @@ async function stagePhoto(id: string, chat: string, ticket: string, url: string)
     preview.push("Khi xác nhận, ảnh được lưu trong EMS Tracker. Bot sẽ báo mã vận đơn lên nhóm Đài khi giao thành công, không gửi ảnh.");
     preview.push(`Kiểm tra trước khi tạo theo dõi. Trong 10 phút, nhắn riêng: xác nhận ${code} hoặc hủy ${code}`);
     return { text: preview.join("\n") };
-  } catch {
-    return { text: `Không đọc được ảnh vận đơn. ${restart}` };
+  } catch (error) {
+    let reason = "Không thể tạo bản xem trước (PREVIEW-FAIL).";
+    if (stage === "download") {
+      reason = error instanceof PhotoError ? error.message :
+        error instanceof Error && error.name === "TimeoutError" ? "Tải ảnh Zalo quá thời gian (CDN-TIME)." :
+        "Không kết nối được với máy chủ ảnh Zalo (CDN-FETCH).";
+    } else if (stage === "ocr") {
+      reason = "Đã tải ảnh nhưng dịch vụ đọc vận đơn không trả kết quả hợp lệ (OCR-FAIL).";
+    }
+    return { text: `${reason} ${restart}` };
+  } finally {
+    // Never clear a newer OTP, another upload, or the completed preview.
+    getDb().prepare("DELETE FROM zalo_ems_private WHERE id=? AND kind='processing' AND payload=?").run(id, ticket);
   }
 }

@@ -17,7 +17,7 @@ if (!groupId || !senderId || !messageId || message.from?.is_bot || messageId==='
 const chatType = message.chat?.chat_type;
 const isImage = event.event_name === 'message.image.received';
 if (!isImage && event.event_name !== 'message.text.received') return stop;
-const ems = /^(?:@VOR\s+TUH\s+Bot\s+)?(ems(?:\s+[^\r\n]*)?)$/i.exec(rawText);
+const ems = /^(?:@(?:VOR\s+TUH\s+Bot|Bot\s+Auto\s+TUH)\s+)?(ems(?:\s+[^\r\n]*)?)$/i.exec(rawText);
 const make = (state,question) => ({json:{eventId,groupId,senderId,messageId,executionId,
   question,action:'ems',targetDateIso:null,process:true,state}});
 if (isImage) {

@@ -58,6 +58,15 @@ test("one trigger, only direct photos, no leaking instructions to another group"
   };
   assert.equal(gate(make("GROUP","@VOR TUH Bot ems otp"),"wrong").length,0);
   assert.equal(gate(make("GROUP","ems otp"))[0].json.action,"otp");
+  assert.equal(validate(make("GROUP","@Bot Auto TUH ems otp")).action,"ems");
+  for (const name of ["@Bot Auto TUH", "@VOR TUH Bot"]) {
+    assert.equal(gate(make("GROUP",`${name} ems otp`))[0].json.action,"otp");
+    assert.equal(gate(make("GROUP",`${name} ems otp`),"other").length,0);
+    assert.equal(gate(make("GROUP",`${name} ems ee123456789vn`))[0].json.trackingNumber,"EE123456789VN");
+    assert.ok(!validate(make("PRIVATE",`${name} ems otp`))?.process);
+    assert.ok(!validate(make("GROUP",`${name} ems otp`,image))?.process);
+  }
+  assert.ok(!validate(make("GROUP","@Bot khác ems otp"))?.process);
   const photo = gate(make("PRIVATE","",image))[0].json;
   assert.equal(photo.action,"photo");assert.equal(photo.photoUrl,image);
   assert.equal(photo.chatId,"dm");assert.equal(photo.senderId,"member");
