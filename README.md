@@ -97,3 +97,14 @@ npm install
 npm run dev
 # Mở http://localhost:3000/setup
 ```
+## Nhập vận đơn từ nhóm Zalo của Đài
+
+Gửi `@VOR TUH Bot ems EE123456789VN` (hoặc `ems EE123456789VN` nếu bot nhận được tin không tag). Mỗi lệnh một mã liền 6–40 ký tự chữ Latin, số, gạch ngang, có ít nhất một chữ số. Bot không đọc mã tự do từ cuộc trò chuyện. Mọi thành viên trong đúng nhóm Đài được tạo hồ sơ; tin riêng và nhóm khác không được xử lý. Chỉ tạo mới, không cho sửa, hủy hoặc xác nhận qua bot. Mã hợp lệ về cú pháp chưa chắc tồn tại ở hãng.
+
+Hồ sơ vào hàng theo dõi hiện có. Tên và một mục kiểm đếm mặc định theo mã; chỉnh nội dung và in QR trong EMS Tracker trước khi giao hồ sơ cho bên nhận. Trường người gửi/đơn vị dùng mặc định hệ thống, nếu chưa cấu hình đơn vị thì dùng Đài DVOR/DME Tuy Hòa. Ngày gửi tạm tính từ lúc tạo đến khi có mốc bưu điện chấp nhận. Bot chỉ gửi link `/s/`, không bao giờ đưa QR xác nhận lên nhóm. Khi có `delivered` ngừng tra cứu, không tự xác nhận QR. Lịch nhắc theo cấu hình tại thời điểm tạo hồ sơ.
+
+**Chuẩn bị phát hành (không tự kích hoạt):**
+
+1. Tạo một khóa riêng `ZALO_EMS_API_KEY` phía server và credential n8n loại HTTP Header Auth (`X-Api-Key`, chỉ cho `ems.cnsvn.com`); không dùng lại secret webhook hay Ship24. `ZALO_EMS_GROUP_ID` phải trùng `default_group_id` của bảng `zalo_bot_config`. Thiếu cấu hình thì từ chối. API `POST /api/integrations/zalo/ems` nhận `{groupId,messageId,trackingNumber}`. Không gửi tên cá nhân hay nội dung tin gốc. Dấu vết chống lặp là băm của nhóm và ID tin nhắn. Tin cũ không tạo lại sau khi đổi mã hoặc xóa hồ sơ. Mã có sẵn trả 409, không tiết lộ dữ liệu hồ sơ cũ.
+2. Dùng bản xuất riêng tư, cùng phiên bản đã kiểm thử của `zalo-bot-inbound`, `zalo-bot-cmd-help` và `ems-tracker-notifier`. `makeCommand(help, notifier, {id,name})` từ `ops/zalo-ems.mjs` tạo định nghĩa sub-workflow `zalo-bot-cmd-ems` dùng trigger nội bộ, không đăng ký webhook Zalo thứ hai. Sau khi có ID thật, chạy `emsCommand(inbound, help, notifier, {id,name}, workflowId)` trên các bản gốc. Chỉ dùng các trường name/nodes/connections/settings để lưu. Phát hành app trước, sub-workflow đã xác minh trước caller, cuối cùng mới cập nhật help. Không ghi đè nếu version thay đổi. Không chỉnh lịch tracking hay notifier. Khi thu hồi, khôi phục inbound/help trước khi vô hiệu hóa workflow con.
+3. `node --test tests/*.mjs` dùng dữ liệu cô lập. `ZALO_WORKFLOW_DIR=/đường/dẫn/bản-xuất node --test tests/zalo-ems-workflow.mjs` kiểm lại trên JSON đặt theo tên workflow; không commit bản xuất hay khóa. Các bài test không tự gửi tin vào nhóm thật.

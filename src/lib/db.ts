@@ -191,6 +191,12 @@ function initializeSchema(db: Database.Database): void {
       FOREIGN KEY (parcel_id) REFERENCES parcels(id) ON DELETE CASCADE
     );
 
+    -- Retain only opaque message fingerprints, even if the parcel is later removed.
+    CREATE TABLE IF NOT EXISTS zalo_ems_receipts (
+      event_id TEXT PRIMARY KEY NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE TABLE IF NOT EXISTS notification_jobs (
       id TEXT PRIMARY KEY,
       parcel_id TEXT NOT NULL REFERENCES parcels(id) ON DELETE CASCADE,
