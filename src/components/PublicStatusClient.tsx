@@ -11,7 +11,7 @@ import {
 import { formatDateVN, formatDateTimeVN } from "@/lib/format";
 import type { PublicStatusResponse } from "@/lib/types";
 import { DotsSpinner } from "./DotsSpinner";
-import { StatusBadge } from "./StatusBadge";
+import { MilestoneBadge, StatusBadge } from "./StatusBadge";
 
 export function PublicStatusClient({ token }: { token: string }) {
   const [data, setData] = useState<PublicStatusResponse | null>(null);
@@ -123,11 +123,12 @@ export function PublicStatusClient({ token }: { token: string }) {
                 minWidth: 0,
               }}
             >
-              {data.title}
+              {data.trackingOnly ? "Hành trình vận đơn" : data.title}
             </h1>
             <span style={{ flexShrink: 0 }}>
               <StatusBadge
                 status={data.status}
+                trackingOnly={data.trackingOnly}
                 isOverdue={data.isOverdue}
                 elapsedDays={data.elapsedDays}
               />
@@ -135,7 +136,7 @@ export function PublicStatusClient({ token }: { token: string }) {
           </div>
 
           <div className="confirm-meta-list">
-            {data.senderDisplay && (
+            {!data.trackingOnly && data.senderDisplay && (
               <div className="confirm-meta-row">
                 <span className="confirm-meta-label">Gửi từ</span>
                 <span className="confirm-meta-value" style={{ fontWeight: 500 }}>
@@ -143,7 +144,7 @@ export function PublicStatusClient({ token }: { token: string }) {
                 </span>
               </div>
             )}
-            {data.recipientDept && (
+            {!data.trackingOnly && data.recipientDept && (
               <div className="confirm-meta-row">
                 <span className="confirm-meta-label">Người nhận</span>
                 <span className="confirm-meta-value">{data.recipientDept}</span>
@@ -181,7 +182,13 @@ export function PublicStatusClient({ token }: { token: string }) {
                 </span>
               </div>
             )}
-            {data.isOverdue && (
+            {data.trackingOnly && (
+              <div className="confirm-meta-row" style={{ flexWrap: "wrap" }}>
+                <span className="confirm-meta-label">Bưu điện</span>
+                <MilestoneBadge milestone={data.trackingMilestone} />
+              </div>
+            )}
+            {!data.trackingOnly && data.isOverdue && (
               <div className="confirm-meta-row">
                 <span className="confirm-meta-label">Quá hạn</span>
                 <span
@@ -192,7 +199,7 @@ export function PublicStatusClient({ token }: { token: string }) {
                 </span>
               </div>
             )}
-            {confirmed && data.confirmedAt && (
+            {!data.trackingOnly && confirmed && data.confirmedAt && (
               <>
                 <div className="confirm-meta-row">
                   <span className="confirm-meta-label">Xác nhận lúc</span>
@@ -213,51 +220,53 @@ export function PublicStatusClient({ token }: { token: string }) {
           </div>
         </section>
 
-        <section className="card" style={{ overflow: "hidden" }}>
-          <div
-            style={{
-              padding: "12px 14px",
-              borderBottom: "1px solid var(--border)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-            }}
-          >
-            <h2 style={{ fontSize: "0.96rem", fontWeight: 500 }}>
-              Danh mục hồ sơ ({data.checkedCount}/{data.totalCount})
-            </h2>
-          </div>
-
-          {data.items.map((item, idx) => (
+        {!data.trackingOnly && (
+          <section className="card" style={{ overflow: "hidden" }}>
             <div
-              key={`${item.title}-${idx}`}
-              className={`confirm-item-row${item.isChecked ? " checked" : ""}`}
+              style={{
+                padding: "12px 14px",
+                borderBottom: "1px solid var(--border)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+              }}
             >
-              <span
-                style={{
-                  display: "inline-flex",
-                  flexShrink: 0,
-                  color: item.isChecked
-                    ? "var(--st-confirmed-fg)"
-                    : "var(--text-muted)",
-                }}
-              >
-                {item.isChecked ? (
-                  <CheckCircle2 size={18} strokeWidth={1.8} />
-                ) : (
-                  <Circle size={18} strokeWidth={1.8} />
-                )}
-              </span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="confirm-item-title">{item.title}</div>
-                {item.quantity > 1 && (
-                  <div className="confirm-item-qty">Số lượng: {item.quantity}</div>
-                )}
-              </div>
+              <h2 style={{ fontSize: "0.96rem", fontWeight: 500 }}>
+                Danh mục hồ sơ ({data.checkedCount}/{data.totalCount})
+              </h2>
             </div>
-          ))}
-        </section>
+
+            {data.items.map((item, idx) => (
+              <div
+                key={`${item.title}-${idx}`}
+                className={`confirm-item-row${item.isChecked ? " checked" : ""}`}
+              >
+                <span
+                  style={{
+                    display: "inline-flex",
+                    flexShrink: 0,
+                    color: item.isChecked
+                      ? "var(--st-confirmed-fg)"
+                      : "var(--text-muted)",
+                  }}
+                >
+                  {item.isChecked ? (
+                    <CheckCircle2 size={18} strokeWidth={1.8} />
+                  ) : (
+                    <Circle size={18} strokeWidth={1.8} />
+                  )}
+                </span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="confirm-item-title">{item.title}</div>
+                  {item.quantity > 1 && (
+                    <div className="confirm-item-qty">Số lượng: {item.quantity}</div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
 
         <p
           className="secondary"

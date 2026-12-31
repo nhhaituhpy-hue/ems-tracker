@@ -10,6 +10,7 @@ interface ParcelWebhookRow {
   code: string;
   title: string;
   status_token: string;
+  tracking_only: number;
   sender_name: string;
   sender_unit: string;
   recipient_dept: string;
@@ -86,6 +87,9 @@ function buildSummaryText(
       const when = deliveredAt
         ? ` lúc ${formatDateTimeVN(deliveredAt).replaceAll("/", "-").replace(" ", " ngày ")}`
         : "";
+      if (parcel.tracking_only) {
+        return `📦 Hãng vận chuyển báo đã giao thành công vận đơn ${parcel.tracking_number}${when}.${detailLink}`;
+      }
       const fee = parcel.shipping_fee == null ? "" : ` (${formatCurrencyVND(parcel.shipping_fee)})`;
       const sent = parcel.sent_at
         ? ` gửi ngày ${formatDateVN(parcel.sent_at).replaceAll("/", "-")}`
@@ -355,13 +359,16 @@ async function deliver(
     parcel =
       (db
         .prepare(
-          `SELECT id, code, title, status_token, sender_name, sender_unit, recipient_dept, tracking_number, carrier,
+          `SELECT id, code, title, status_token, tracking_only, sender_name, sender_unit, recipient_dept, tracking_number, carrier,
                   shipping_fee, tracking_milestone, tracking_events_json, tracking_version, overdue_notified_at,
                   sent_at, status, overdue_days, confirmed_at, confirmed_by_name,
                   confirmed_by_dept, confirm_method, confirm_note
            FROM parcels WHERE id = ?`
         )
         .get(parcelId) as ParcelWebhookRow | undefined) || null;
+    if (parcel?.tracking_only) {
+      parcel = { ...parcel, sender_name: "", sender_unit: "", recipient_dept: "", shipping_fee: null, carrier: "" };
+    }
     if (parcel) {
       items = db
         .prepare(
@@ -381,6 +388,7 @@ async function deliver(
     ) {
       if (parcel.tracking_version !== job.tracking_version || parcel.status === "cancelled")
         return null;
+      if (parcel.tracking_only && eventType !== "parcel.delivered") return null;
       if (eventType === "parcel.delivered" && parcel.tracking_milestone !== "delivered")
         return null;
       if (

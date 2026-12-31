@@ -21,13 +21,14 @@ import { formatDateTimeVN, formatSenderDisplay } from "@/lib/format";
 import type { ParcelSummaryDTO } from "@/lib/types";
 import { saveShippingReceipt, ShippingLabelCapture } from "./ShippingLabelCapture";
 import { DotsSpinner } from "./DotsSpinner";
-import { StatusBadge } from "./StatusBadge";
+import { MilestoneBadge, StatusBadge } from "./StatusBadge";
 import { useToast } from "./ToastProvider";
 
 interface ParcelCounts {
   all: number;
   draft: number;
   in_transit: number;
+  tracking_only: number;
   overdue: number;
   confirmed: number;
   partial: number;
@@ -211,6 +212,7 @@ export function ParcelsDashboard({
     { key: "all", label: "Tất cả", value: counts.all },
     { key: "draft", label: "Chờ gửi", value: counts.draft },
     { key: "in_transit", label: "Đang vận chuyển", value: counts.in_transit },
+    { key: "tracking_only", label: "Chỉ theo dõi", value: counts.tracking_only },
     { key: "overdue", label: "Quá hạn", value: counts.overdue, tone: counts.overdue > 0 ? "warn" : "" },
     { key: "confirmed", label: "Đã nhận đủ", value: counts.confirmed, tone: "ok" },
     { key: "partial", label: "Nhận thiếu", value: counts.partial, tone: counts.partial > 0 ? "warn" : "" },
@@ -225,7 +227,7 @@ export function ParcelsDashboard({
             <strong>Ship24 chưa đồng bộ được {warning.total} vận đơn.</strong>{" "}
             {warning.accounts > 0 && "Kiểm tra khóa và quyền truy cập Ship24 trong n8n. "}
             {warning.quota > 0 && "Kiểm tra hạn mức đăng ký vận đơn. "}
-            Hệ thống sẽ thử lại theo lịch. Xác nhận QR vẫn hoạt động.
+            Hệ thống sẽ thử lại theo lịch. Các mã QR đã cấp vẫn hoạt động.
           </div>
         </div>
       )}
@@ -233,9 +235,8 @@ export function ParcelsDashboard({
         <div>
           <h1>Quản lý bưu kiện EMS</h1>
           <p className="page-subtitle">
-            {canViewAll
-              ? "Toàn bộ các đài gửi về Đội Hành chính Tổng hợp và trạng thái xác nhận qua mã QR dùng một lần."
-              : `${userUnit ? `Đơn vị: ${userUnit} · ` : ""}Theo dõi hồ sơ gửi Đội Hành chính Tổng hợp và trạng thái xác nhận qua mã QR dùng một lần.`}
+            {!canViewAll && userUnit ? `Đơn vị: ${userUnit} · ` : ""}
+            Theo dõi hành trình vận đơn và tình trạng xác nhận hồ sơ gửi Đội Hành chính Tổng hợp.
           </p>
         </div>
 
@@ -285,7 +286,7 @@ export function ParcelsDashboard({
         </div>
       </div>
 
-      <div className="stats-strip" role="tablist" aria-label="Lọc nhanh theo trạng thái">
+      <div className="stats-strip parcel-filters" role="tablist" aria-label="Lọc nhanh theo trạng thái">
         {chips.map((c) => (
           <button
             key={c.key}
@@ -360,7 +361,9 @@ export function ParcelsDashboard({
                 Chưa có bưu kiện nào khớp bộ lọc
               </p>
               <p className="field-hint" style={{ marginTop: 4 }}>
-                Bắt đầu bằng cách tạo bưu kiện mới để sinh mã QR kẹp vào phong bì hồ sơ.
+                {statusFilter === "tracking_only"
+                  ? "Thử xóa bộ lọc hoặc tìm lại bằng mã vận đơn."
+                  : "Bắt đầu bằng cách tạo bưu kiện mới để sinh mã QR kẹp vào phong bì hồ sơ."}
               </p>
             </div>
             <Link href="/parcels/new" className="btn btn-primary btn-sm" style={{ marginTop: 6 }}>
@@ -386,11 +389,11 @@ export function ParcelsDashboard({
                   {parcels.map((p) => (
                     <tr key={p.id}>
                       <td>
-                        <Link href={`/parcels/${p.id}`} className="parcel-row-title">
+                        <Link href={`/parcels/${p.id}`} className="parcel-row-title" style={{ overflowWrap: "anywhere" }}>
                           {p.title}
                         </Link>
                         <div className="parcel-row-sub">
-                          <span className="mono">{p.code}</span> · {p.itemCount} đầu mục · {formatDateTimeVN(p.createdAt)}
+                          <span className="mono">{p.code}</span>{!p.trackingOnly && ` · ${p.itemCount} đầu mục`} · {formatDateTimeVN(p.createdAt)}
                         </div>
                       </td>
                       <td>
@@ -407,7 +410,7 @@ export function ParcelsDashboard({
                               <ExternalLink size={11} />
                             </a>
                           </div>
-                        ) : (
+                        ) : p.trackingOnly ? "—" : (
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
@@ -418,10 +421,15 @@ export function ParcelsDashboard({
                             <span>Nhập vận đơn</span>
                           </button>
                         )}
+                        {p.trackingOnly && (
+                          <div style={{ marginTop: 4 }}>
+                            <MilestoneBadge milestone={p.trackingMilestone} />
+                          </div>
+                        )}
                       </td>
                       <td>
-                        <div>{p.recipientDept}</div>
-                        {formatSenderDisplay(p.senderName, p.senderUnit) && (
+                        <div>{p.trackingOnly ? "—" : p.recipientDept}</div>
+                        {!p.trackingOnly && formatSenderDisplay(p.senderName, p.senderUnit) && (
                           <div className="parcel-row-sub">
                             Gửi bởi {formatSenderDisplay(p.senderName, p.senderUnit)}
                           </div>
@@ -430,12 +438,13 @@ export function ParcelsDashboard({
                       <td>
                         <StatusBadge
                           status={p.status}
+                          trackingOnly={p.trackingOnly}
                           isOverdue={p.isOverdue}
                           elapsedDays={p.elapsedDays}
                         />
                       </td>
                       <td>
-                        {p.confirmedAt ? (
+                        {p.trackingOnly ? "—" : p.confirmedAt ? (
                           <div>
                             <div style={{ fontSize: "0.86rem" }}>{p.confirmedByName}</div>
                             <div className="parcel-row-sub">
@@ -450,7 +459,7 @@ export function ParcelsDashboard({
                       </td>
                       <td>
                         <div className="row-actions">
-                          {(p.status === "draft" || p.status === "in_transit") && (
+                          {!p.trackingOnly && (p.status === "draft" || p.status === "in_transit") && (
                             <button
                               type="button"
                               className="btn btn-ghost btn-icon-sm"
@@ -460,13 +469,15 @@ export function ParcelsDashboard({
                               <Truck size={15} />
                             </button>
                           )}
-                          <Link
-                            href={`/parcels/${p.id}/print`}
-                            className="btn btn-ghost btn-icon-sm"
-                            title="In phiếu QR"
-                          >
-                            <Printer size={15} />
-                          </Link>
+                          {!p.trackingOnly && (
+                            <Link
+                              href={`/parcels/${p.id}/print`}
+                              className="btn btn-ghost btn-icon-sm"
+                              title="In phiếu QR"
+                            >
+                              <Printer size={15} />
+                            </Link>
+                          )}
                           <Link
                             href={`/parcels/${p.id}`}
                             className="btn btn-ghost btn-icon-sm"
@@ -487,24 +498,29 @@ export function ParcelsDashboard({
                 <div key={p.id} className="mobile-parcel-card">
                   <div className="mobile-parcel-top">
                     <div style={{ minWidth: 0 }}>
-                      <Link href={`/parcels/${p.id}`} className="parcel-row-title">
+                      <Link href={`/parcels/${p.id}`} className="parcel-row-title" style={{ overflowWrap: "anywhere" }}>
                         {p.title}
                       </Link>
                       <div className="parcel-row-sub">
-                        <span className="mono">{p.code}</span> · {p.itemCount} mục
+                        <span className="mono">{p.code}</span>{!p.trackingOnly && ` · ${p.itemCount} mục`}
                       </div>
                     </div>
                     <StatusBadge
                       status={p.status}
+                      trackingOnly={p.trackingOnly}
                       isOverdue={p.isOverdue}
                       elapsedDays={p.elapsedDays}
                     />
                   </div>
-                  <div className="parcel-row-sub" style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                    <span>{p.recipientDept}</span>
-                    {p.trackingNumber && <span className="mono">{p.trackingNumber}</span>}
+                  <div className="parcel-row-sub" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    {p.trackingOnly ? (
+                      <MilestoneBadge milestone={p.trackingMilestone} />
+                    ) : (
+                      <span>{p.recipientDept}</span>
+                    )}
+                    {p.trackingNumber && <span className="mono" style={{ overflowWrap: "anywhere" }}>{p.trackingNumber}</span>}
                   </div>
-                  {p.confirmedAt && (
+                  {!p.trackingOnly && p.confirmedAt && (
                     <div style={{ fontSize: "0.82rem", color: "var(--st-confirmed-fg)" }}>
                       Đã nhận: {p.confirmedByName} ({p.checkedCount}/{p.itemCount}) · {formatDateTimeVN(p.confirmedAt)}
                     </div>
@@ -513,11 +529,13 @@ export function ParcelsDashboard({
                     <Link href={`/parcels/${p.id}`} className="btn btn-secondary btn-sm" style={{ flex: 1 }}>
                       Chi tiết
                     </Link>
-                    <Link href={`/parcels/${p.id}/print`} className="btn btn-secondary btn-sm">
-                      <Printer size={13} />
-                      <span>In QR</span>
-                    </Link>
-                    {!p.trackingNumber && p.status === "draft" && (
+                    {!p.trackingOnly && (
+                      <Link href={`/parcels/${p.id}/print`} className="btn btn-secondary btn-sm">
+                        <Printer size={13} />
+                        <span>In QR</span>
+                      </Link>
+                    )}
+                    {!p.trackingOnly && !p.trackingNumber && p.status === "draft" && (
                       <button
                         type="button"
                         className="btn btn-accent btn-sm"

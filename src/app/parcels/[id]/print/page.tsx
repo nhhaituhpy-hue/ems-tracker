@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { PrintSlipView } from "@/components/PrintSlipView";
 import { canAccessParcel } from "@/lib/auth";
@@ -22,6 +22,10 @@ export default async function PrintParcelPage({
 
   if (!parcel || !canAccessParcel(user, parcel)) {
     notFound();
+  }
+
+  if (parcel.trackingOnly) {
+    redirect(`/parcels/${parcel.id}`);
   }
 
   return <PrintSlipView parcel={parcel} />;

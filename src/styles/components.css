@@ -539,6 +539,28 @@
   margin-bottom: 18px;
 }
 
+.stats-strip.parcel-filters {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+@media (max-width: 1024px) {
+  .stats-strip.parcel-filters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .parcel-filters .stat-chip:first-child {
+    grid-column: span 2;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 640px) {
+  .stats-strip.parcel-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .stat-chip {
   display: flex;
   flex-direction: column;

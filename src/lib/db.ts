@@ -127,6 +127,7 @@ function initializeSchema(db: Database.Database): void {
       recipient_address TEXT NOT NULL DEFAULT '',
       notes TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL CHECK(status IN ('draft', 'in_transit', 'confirmed', 'partial', 'cancelled')) DEFAULT 'draft',
+      tracking_only INTEGER NOT NULL DEFAULT 0 CHECK(tracking_only IN (0,1)),
       tracking_number TEXT NOT NULL DEFAULT '',
       carrier TEXT NOT NULL DEFAULT 'EMS',
       tracking_milestone TEXT NOT NULL DEFAULT '',
@@ -191,6 +192,15 @@ function initializeSchema(db: Database.Database): void {
       FOREIGN KEY (parcel_id) REFERENCES parcels(id) ON DELETE CASCADE
     );
 
+    -- Expiring OTP bindings and short-lived OCR proposals, never public.
+    CREATE TABLE IF NOT EXISTS zalo_ems_private (
+      id TEXT PRIMARY KEY NOT NULL,
+      kind TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      image BLOB,
+      expires INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_zalo_private_expiry ON zalo_ems_private(expires);
     -- Retain only opaque message fingerprints, even if the parcel is later removed.
     CREATE TABLE IF NOT EXISTS zalo_ems_receipts (
       event_id TEXT PRIMARY KEY NOT NULL,
@@ -253,6 +263,7 @@ function initializeSchema(db: Database.Database): void {
 
   // Idempotent migration for Ship24 tracking fields
   const trackingCols: Array<[string, string]> = [
+    ["tracking_only", "ALTER TABLE parcels ADD COLUMN tracking_only INTEGER NOT NULL DEFAULT 0 CHECK(tracking_only IN (0,1))"],
     ["tracking_issue_at", "ALTER TABLE parcels ADD COLUMN tracking_issue_at TEXT"],
     ["tracking_issue", "ALTER TABLE parcels ADD COLUMN tracking_issue TEXT NOT NULL DEFAULT ''"],
     ["tracking_attempt", "ALTER TABLE parcels ADD COLUMN tracking_attempt TEXT NOT NULL DEFAULT ''"],

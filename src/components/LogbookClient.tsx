@@ -73,7 +73,7 @@ export function LogbookClient({
   }, [fetchLogbook]);
 
   function buildExportUrl(format: "xlsx" | "csv") {
-    const params = new URLSearchParams({ format, dateField });
+    const params = new URLSearchParams({ format, dateField, scope: "logbook" });
     if (selectedUnit && selectedUnit !== "all") params.set("unit", selectedUnit);
     if (statusFilter && statusFilter !== "all") params.set("status", statusFilter);
     if (search.trim()) params.set("q", search.trim());
@@ -90,7 +90,7 @@ export function LogbookClient({
         <div>
           <h1>{canViewAll ? "Sổ nhận theo ngày" : "Thống kê gửi theo ngày"}</h1>
           <p className="page-subtitle">
-            {data.scopeLabel} · Gom nhóm tự động theo ngày và từng đài gửi về.
+            {data.scopeLabel} · Gom nhóm theo ngày và từng đài gửi về, không gồm vận đơn chỉ theo dõi.
           </p>
         </div>
 

@@ -19,9 +19,9 @@ export async function POST(
   const { id } = await context.params;
   const db = getDb();
   const row = db
-    .prepare("SELECT id, status, created_by, sender_unit FROM parcels WHERE id = ?")
+    .prepare("SELECT id, status, tracking_only, created_by, sender_unit FROM parcels WHERE id = ?")
     .get(id) as
-    | { id: string; status: string; created_by: string | null; sender_unit: string }
+    | { id: string; status: string; tracking_only: number; created_by: string | null; sender_unit: string }
     | undefined;
 
   if (!row) {
@@ -32,6 +32,9 @@ export async function POST(
       { error: "Bạn không có quyền truy cập bưu kiện này." },
       { status: 403 }
     );
+  }
+  if (row.tracking_only) {
+    return NextResponse.json({ error: "Cần nâng cấp thành hồ sơ trước khi xác nhận." }, { status: 409 });
   }
   if (row.status !== "draft" && row.status !== "in_transit") {
     return NextResponse.json(

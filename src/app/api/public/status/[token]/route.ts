@@ -20,6 +20,8 @@ interface ParcelStatusRow {
   sender_name: string;
   sender_unit: string;
   recipient_dept: string;
+  tracking_only: number;
+  tracking_milestone: string;
   tracking_number: string;
   carrier: string;
   sent_at: string | null;
@@ -57,7 +59,7 @@ export async function GET(
   const parcel = db
     .prepare(
       `SELECT id, code, title, sender_name, sender_unit, recipient_dept,
-              tracking_number, carrier, sent_at, status, overdue_days,
+              tracking_only, tracking_milestone, tracking_number, carrier, sent_at, status, overdue_days,
               confirmed_at, confirmed_by_name, confirmed_by_dept,
               confirm_method, created_at
        FROM parcels
@@ -92,13 +94,15 @@ export async function GET(
     code: parcel.code,
     title: parcel.title,
     status: parcel.status,
+    trackingOnly: !!parcel.tracking_only,
+    trackingMilestone: parcel.tracking_milestone,
     isOverdue: overdue.isOverdue,
     elapsedDays: overdue.elapsedDays,
-    overdueDays: parcel.overdue_days,
-    senderDisplay: formatSenderDisplay(parcel.sender_name, parcel.sender_unit),
-    recipientDept: parcel.recipient_dept,
+    overdueDays: parcel.tracking_only ? 0 : parcel.overdue_days,
+    senderDisplay: parcel.tracking_only ? "" : formatSenderDisplay(parcel.sender_name, parcel.sender_unit),
+    recipientDept: parcel.tracking_only ? "" : parcel.recipient_dept,
     trackingNumber: parcel.tracking_number,
-    carrier: parcel.carrier,
+    carrier: parcel.tracking_only ? "" : parcel.carrier,
     trackingUrl: buildTrackingUrl(parcel.tracking_number, parcel.carrier),
     sentAt: parcel.sent_at,
     confirmedAt: parcel.confirmed_at,

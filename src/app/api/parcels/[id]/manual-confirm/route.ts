@@ -41,12 +41,13 @@ export async function POST(
   const db = getDb();
   const row = db
     .prepare(
-      "SELECT id, status, recipient_dept, created_by, sender_unit FROM parcels WHERE id = ?"
+      "SELECT id, status, tracking_only, recipient_dept, created_by, sender_unit FROM parcels WHERE id = ?"
     )
     .get(id) as
     | {
         id: string;
         status: string;
+        tracking_only: number;
         recipient_dept: string;
         created_by: string | null;
         sender_unit: string;
@@ -61,6 +62,9 @@ export async function POST(
       { error: "Bạn không có quyền thao tác trên bưu kiện này." },
       { status: 403 }
     );
+  }
+  if (row.tracking_only) {
+    return NextResponse.json({ error: "Cần nâng cấp thành hồ sơ trước khi xác nhận." }, { status: 409 });
   }
   if (row.status !== "draft" && row.status !== "in_transit") {
     return NextResponse.json(

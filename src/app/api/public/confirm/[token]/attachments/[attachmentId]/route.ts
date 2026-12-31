@@ -15,7 +15,7 @@ export async function GET(
 
   const db = getDb();
   const parcel = db
-    .prepare("SELECT id, status FROM parcels WHERE confirm_token = ?")
+    .prepare("SELECT id, status FROM parcels WHERE tracking_only = 0 AND confirm_token = ?")
     .get(token) as { id: string; status: string } | undefined;
 
   if (!parcel) {

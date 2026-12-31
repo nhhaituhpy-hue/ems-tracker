@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -24,10 +24,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { compressImageFile } from "@/lib/client-image";
-import { formatCurrencyVND, formatDateTimeVN, formatMilestone, formatSenderDisplay } from "@/lib/format";
+import { formatCurrencyVND, formatDateVN, formatDateTimeVN, formatMilestone, formatSenderDisplay } from "@/lib/format";
 import type { ParcelDetailDTO, UserRole } from "@/lib/types";
 import { type LabelOcrFields, saveShippingReceipt, ShippingLabelCapture } from "./ShippingLabelCapture";
-import { StatusBadge } from "./StatusBadge";
+import { MilestoneBadge, StatusBadge } from "./StatusBadge";
 import { ThumbnailStrip } from "./ThumbnailStrip";
 import { useToast } from "./ToastProvider";
 
@@ -36,23 +36,6 @@ const ship24Labels = {
   backup: "Dự phòng 1",
   backup2: "Dự phòng 2",
 };
-
-function milestoneBadgeClass(milestone: string): string {
-  switch ((milestone || "").toLowerCase()) {
-    case "delivered":
-      return "badge-confirmed";
-    case "in_transit":
-    case "out_for_delivery":
-      return "badge-in_transit";
-    case "failed_attempt":
-    case "exception":
-      return "badge-partial";
-    case "expired":
-      return "badge-cancelled";
-    default:
-      return "badge-draft";
-  }
-}
 
 export function ParcelDetailView({
   initialParcel,
@@ -91,14 +74,22 @@ export function ParcelDetailView({
   const [editSenderName, setEditSenderName] = useState(parcel.senderName);
   const [editSenderUnit, setEditSenderUnit] = useState(parcel.senderUnit);
   const [editRecipientDept, setEditRecipientDept] = useState(parcel.recipientDept);
+  const [editRecipientContact, setEditRecipientContact] = useState(parcel.recipientContact);
   const [editOverdueDays, setEditOverdueDays] = useState(parcel.overdueDays);
   const [editNotes, setEditNotes] = useState(parcel.notes);
   const [editItems, setEditItems] = useState<
     Array<{ id?: string; localKey: string; title: string; quantity: number; note: string }>
   >([]);
   const [savingEdit, setSavingEdit] = useState(false);
+  const editPending = useRef(false);
+  const editButton = useRef<HTMLButtonElement>(null);
 
   const isActive = parcel.status === "draft" || parcel.status === "in_transit";
+
+  const { trackingOnly } = parcel;
+  const canEdit = isActive && !trackingOnly;
+  const editHeading = trackingOnly ? "Nâng cấp thành hồ sơ" : "Sửa thông tin hồ sơ";
+  const canDelete = userRole === "admin" || parcel.status === "draft";
 
   async function refreshParcel() {
     const res = await fetch(`/api/parcels/${parcel.id}`);
@@ -234,26 +225,36 @@ export function ParcelDetailView({
   }
 
   function openEditModal() {
-    setEditTitle(parcel.title);
+    setEditTitle(trackingOnly ? "" : parcel.title);
     setEditSenderName(parcel.senderName);
     setEditSenderUnit(parcel.senderUnit);
-    setEditRecipientDept(parcel.recipientDept);
+    setEditRecipientDept(parcel.recipientDept || (trackingOnly ? "Đội Hành chính Tổng hợp" : ""));
+    setEditRecipientContact(parcel.recipientContact);
     setEditOverdueDays(parcel.overdueDays);
     setEditNotes(parcel.notes);
     setEditItems(
-      parcel.items.map((it) => ({
-        id: it.id,
-        localKey: it.id,
-        title: it.title,
-        quantity: it.quantity,
-        note: it.note,
-      }))
+      trackingOnly
+        ? [{ localKey: "first", title: "", quantity: 1, note: "" }]
+        : parcel.items.map((it) => ({
+            id: it.id,
+            localKey: it.id,
+            title: it.title,
+            quantity: it.quantity,
+            note: it.note,
+          }))
     );
     setEditModal(true);
   }
 
-  async function handleSaveEdit(e: React.FormEvent) {
+  function closeEditModal() {
+    if (editPending.current) return;
+    setEditModal(false);
+    editButton.current?.focus();
+  }
+
+  async function handleSaveEdit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!isActive || editPending.current) return;
     const trimmedTitle = editTitle.trim();
     const validItems = editItems
       .map((it) => ({
@@ -264,21 +265,30 @@ export function ParcelDetailView({
       }))
       .filter((it) => it.title.length > 0);
 
-    if (!trimmedTitle) {
+    function isPlaceholder(value: string) {
+      const key = value.replace(/\s+/g, "").toUpperCase();
+      return !/[\p{L}\p{N}]/u.test(value) || key === parcel.trackingNumber.toUpperCase() ||
+        key === parcel.title.replace(/\s+/g, "").toUpperCase();
+    }
+    if (!trimmedTitle || (trackingOnly && isPlaceholder(trimmedTitle))) {
       showToast("Vui lòng nhập tên hồ sơ / nội dung chính.", "error");
+      e.currentTarget.querySelector<HTMLInputElement>("#ed-title")?.focus();
       return;
     }
-    if (validItems.length === 0) {
-      showToast("Cần ít nhất 1 đầu mục tài liệu.", "error");
+    if (validItems.length === 0 || (trackingOnly && validItems.some((it) => isPlaceholder(it.title)))) {
+      showToast("Hãy nhập tên tài liệu cần kiểm đếm cho ít nhất một đầu mục.", "error");
+      e.currentTarget.querySelector<HTMLInputElement>("[data-item-title]")?.focus();
       return;
     }
 
+    editPending.current = true;
     setSavingEdit(true);
     try {
       const res = await fetch(`/api/parcels/${parcel.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(trackingOnly ? { upgradeToFull: true, recipientContact: editRecipientContact.trim() } : {}),
           title: trimmedTitle,
           senderName: editSenderName.trim(),
           senderUnit: editSenderUnit.trim(),
@@ -293,12 +303,20 @@ export function ParcelDetailView({
         showToast(data.error || "Không thể cập nhật thông tin hồ sơ.", "error");
         return;
       }
+      if (trackingOnly && (data.parcel?.id !== parcel.id || data.parcel.trackingOnly !== false)) {
+        showToast("Chưa xác minh được kết quả nâng cấp. Hãy tải lại trang để kiểm tra.", "error");
+        return;
+      }
       setParcel(data.parcel);
+      setManualDept(data.parcel.recipientDept);
       setEditModal(false);
-      showToast("Đã cập nhật thông tin hồ sơ", "success");
+      editButton.current?.focus();
+      if (trackingOnly) router.refresh();
+      showToast(trackingOnly ? "Đã nâng cấp hồ sơ và tạo mã QR" : "Đã cập nhật thông tin hồ sơ", "success");
     } catch {
-      showToast("Lỗi kết nối máy chủ.", "error");
+      showToast(trackingOnly ? "Mất kết nối. Tải lại trang để kiểm tra trước khi nâng cấp lại." : "Lỗi kết nối máy chủ.", "error");
     } finally {
+      editPending.current = false;
       setSavingEdit(false);
     }
   }
@@ -348,7 +366,9 @@ export function ParcelDetailView({
   }
 
   async function handleCancelParcel() {
-    const note = window.prompt("Lý do hủy bưu kiện (có thể để trống):");
+    const note = window.prompt(trackingOnly
+      ? `Dừng theo dõi vận đơn ${parcel.trackingNumber}? Sau khi hủy, vận đơn không thể nâng cấp thành hồ sơ. Lý do (có thể để trống):`
+      : "Lý do hủy bưu kiện (có thể để trống):");
     if (note === null) return;
     const res = await fetch(`/api/parcels/${parcel.id}/cancel`, {
       method: "POST",
@@ -361,6 +381,7 @@ export function ParcelDetailView({
       return;
     }
     setParcel(data.parcel);
+    if (trackingOnly) router.refresh();
     showToast("Đã hủy bưu kiện", "info");
   }
 
@@ -421,9 +442,10 @@ export function ParcelDetailView({
             <span>Danh sách bưu kiện</span>
           </Link>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <h1 style={{ overflowWrap: "break-word" }}>{parcel.title}</h1>
+            <h1 style={{ overflowWrap: "anywhere" }}>{parcel.title}</h1>
             <StatusBadge
               status={parcel.status}
+              trackingOnly={trackingOnly}
               isOverdue={parcel.isOverdue}
               elapsedDays={parcel.elapsedDays}
             />
@@ -438,20 +460,23 @@ export function ParcelDetailView({
           {isActive && (
             <button
               type="button"
-              className="btn btn-secondary"
+              className={trackingOnly ? "btn btn-primary" : "btn btn-secondary"}
+              ref={editButton}
               onClick={openEditModal}
             >
-              <Pencil size={15} />
-              <span>Sửa hồ sơ</span>
+              {trackingOnly ? <Plus size={15} /> : <Pencil size={15} />}
+              <span>{trackingOnly ? "Nâng cấp thành hồ sơ" : "Sửa hồ sơ"}</span>
             </button>
           )}
 
-          <Link href={`/parcels/${parcel.id}/print`} className="btn btn-secondary">
-            <Printer size={15} />
-            <span>In phiếu QR</span>
-          </Link>
+          {!trackingOnly && (
+            <Link href={`/parcels/${parcel.id}/print`} className="btn btn-secondary">
+              <Printer size={15} />
+              <span>In phiếu QR</span>
+            </Link>
+          )}
 
-          {isActive && (
+          {canEdit && (
             <>
               <button
                 type="button"
@@ -511,37 +536,41 @@ export function ParcelDetailView({
                   </div>
                 </div>
                 <div>
-                  <div className="info-k">Đơn vị / Cước phí</div>
+                  <div className="info-k">{trackingOnly ? "Đơn vị vận chuyển" : "Đơn vị / Cước phí"}</div>
                   <div className="info-v">
                     {parcel.carrier}
-                    {parcel.shippingFee !== null ? ` · ${formatCurrencyVND(parcel.shippingFee)}` : ""}
+                    {!trackingOnly && parcel.shippingFee !== null ? ` · ${formatCurrencyVND(parcel.shippingFee)}` : ""}
                   </div>
                 </div>
                 <div>
                   <div className="info-k">Ngày gửi bưu điện</div>
                   <div className="info-v">{formatDateTimeVN(parcel.sentAt)}</div>
                 </div>
-                <div>
-                  <div className="info-k">Ngưỡng nhắc quá hạn</div>
-                  <div className="info-v">
-                    {parcel.overdueDays} ngày
-                    {parcel.overdueNotifiedAt ? ` (đã cảnh báo ${formatDateTimeVN(parcel.overdueNotifiedAt)})` : ""}
-                  </div>
-                </div>
-                <div>
-                  <div className="info-k">Người gửi</div>
-                  <div className="info-v">
-                    {formatSenderDisplay(parcel.senderName, parcel.senderUnit) || "—"}
-                    {parcel.senderPhone ? ` · ${parcel.senderPhone}` : ""}
-                  </div>
-                </div>
-                <div>
-                  <div className="info-k">Đơn vị nhận</div>
-                  <div className="info-v">
-                    {parcel.recipientDept}
-                    {parcel.recipientContact ? ` (${parcel.recipientContact})` : ""}
-                  </div>
-                </div>
+                {!trackingOnly && (
+                  <>
+                    <div>
+                      <div className="info-k">Ngưỡng nhắc quá hạn</div>
+                      <div className="info-v">
+                        {parcel.overdueDays} ngày
+                        {parcel.overdueNotifiedAt ? ` (đã cảnh báo ${formatDateTimeVN(parcel.overdueNotifiedAt)})` : ""}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="info-k">Người gửi</div>
+                      <div className="info-v">
+                        {formatSenderDisplay(parcel.senderName, parcel.senderUnit) || "—"}
+                        {parcel.senderPhone ? ` · ${parcel.senderPhone}` : ""}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="info-k">Đơn vị nhận</div>
+                      <div className="info-v">
+                        {parcel.recipientDept}
+                        {parcel.recipientContact ? ` (${parcel.recipientContact})` : ""}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
 
               {userRole === "admin" && parcel.trackingNumber && (
@@ -554,7 +583,7 @@ export function ParcelDetailView({
                 </div>
               )}
 
-              {parcel.notes && (
+              {!trackingOnly && parcel.notes && (
                 <div style={{ paddingTop: 6, borderTop: "1px solid var(--border)" }}>
                   <div className="info-k">Ghi chú nội bộ (không hiển thị trên trang QR)</div>
                   <div className="info-v" style={{ marginTop: 2 }}>{parcel.notes}</div>
@@ -571,7 +600,7 @@ export function ParcelDetailView({
                       url: a.url,
                       label: a.originalFilename,
                     }))}
-                    onRemove={isActive ? handleDeleteAttachment : undefined}
+                    onRemove={canEdit ? handleDeleteAttachment : undefined}
                   />
                 </div>
               )}
@@ -579,65 +608,67 @@ export function ParcelDetailView({
           </section>
 
           {/* Checklist with compact 44x44 thumbnails */}
-          <section className="card">
-            <div className="card-header">
-              <h2>
-                Danh mục hồ sơ ({parcel.checkedCount}/{parcel.itemCount} đã nhận)
-              </h2>
-            </div>
-            <div className="card-body" style={{ paddingTop: 6, paddingBottom: 6 }}>
-              <div className="checklist-list">
-                {parcel.items.map((item) => (
-                  <div key={item.id} className="checklist-row">
-                    <div className="checklist-row-left">
-                      {item.isChecked ? (
-                        <CheckSquare size={18} color="var(--st-confirmed-fg)" style={{ flexShrink: 0 }} />
-                      ) : (
-                        <Square size={18} color="var(--border-strong)" style={{ flexShrink: 0 }} />
-                      )}
-                      <div style={{ minWidth: 0 }}>
-                        <div className="checklist-row-title">{item.title}</div>
-                        <div className="checklist-row-meta">
-                          Số lượng: {item.quantity}
-                          {item.note ? ` · ${item.note}` : ""}
+          {!trackingOnly && (
+            <section className="card">
+              <div className="card-header">
+                <h2>
+                  Danh mục hồ sơ ({parcel.checkedCount}/{parcel.itemCount} đã nhận)
+                </h2>
+              </div>
+              <div className="card-body" style={{ paddingTop: 6, paddingBottom: 6 }}>
+                <div className="checklist-list">
+                  {parcel.items.map((item) => (
+                    <div key={item.id} className="checklist-row">
+                      <div className="checklist-row-left">
+                        {item.isChecked ? (
+                          <CheckSquare size={18} color="var(--st-confirmed-fg)" style={{ flexShrink: 0 }} />
+                        ) : (
+                          <Square size={18} color="var(--border-strong)" style={{ flexShrink: 0 }} />
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <div className="checklist-row-title">{item.title}</div>
+                          <div className="checklist-row-meta">
+                            Số lượng: {item.quantity}
+                            {item.note ? ` · ${item.note}` : ""}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                      <ThumbnailStrip
-                        size="sm"
-                        items={item.attachments.map((a) => ({
-                          id: a.id,
-                          url: a.url,
-                          label: item.title,
-                        }))}
-                        onRemove={isActive ? handleDeleteAttachment : undefined}
-                      />
-                      {isActive && item.attachments.length < 3 && (
-                        <label
-                          className="thumb-upload-btn"
-                          title="Gắn thêm ảnh thumbnail"
-                        >
-                          <ImagePlus size={15} strokeWidth={1.6} />
-                          <input
-                            type="file"
-                            accept="image/*"
-                            multiple
-                            className="sr-only"
-                            onChange={(e) => {
-                              if (e.target.files) handleAddItemImage(item.id, e.target.files);
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
-                      )}
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                        <ThumbnailStrip
+                          size="sm"
+                          items={item.attachments.map((a) => ({
+                            id: a.id,
+                            url: a.url,
+                            label: item.title,
+                          }))}
+                          onRemove={canEdit ? handleDeleteAttachment : undefined}
+                        />
+                        {isActive && item.attachments.length < 3 && (
+                          <label
+                            className="thumb-upload-btn"
+                            title="Gắn thêm ảnh thumbnail"
+                          >
+                            <ImagePlus size={15} strokeWidth={1.6} />
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              className="sr-only"
+                              onChange={(e) => {
+                                if (e.target.files) handleAddItemImage(item.id, e.target.files);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
-          </section>
+            </section>
+          )}
 
           {/* Legacy Overview Photos (read-only if any exist) */}
           {parcel.overviewAttachments.length > 0 && (
@@ -653,7 +684,7 @@ export function ParcelDetailView({
                     url: a.url,
                     label: `Ảnh tổng thể ${i + 1}`,
                   }))}
-                  onRemove={isActive ? handleDeleteAttachment : undefined}
+                  onRemove={canEdit ? handleDeleteAttachment : undefined}
                 />
               </div>
             </section>
@@ -679,7 +710,7 @@ export function ParcelDetailView({
           )}
 
           {/* Ship24 tracking journey */}
-          {(parcel.trackingMilestone ||
+          {(trackingOnly || parcel.trackingMilestone ||
             parcel.trackingEvents.length > 0 ||
             parcel.trackingCheckedAt) && (
             <section className="card">
@@ -690,16 +721,12 @@ export function ParcelDetailView({
                   alignItems: "center",
                   justifyContent: "space-between",
                   gap: 10,
+                  flexWrap: "wrap",
                 }}
               >
                 <h2>Hành trình vận đơn</h2>
                 {parcel.trackingMilestone && (
-                  <span
-                    className={`badge ${milestoneBadgeClass(parcel.trackingMilestone)}`}
-                  >
-                    <Truck size={12} strokeWidth={1.8} />
-                    {formatMilestone(parcel.trackingMilestone)}
-                  </span>
+                  <MilestoneBadge milestone={parcel.trackingMilestone} />
                 )}
               </div>
               <div className="card-body">
@@ -774,68 +801,70 @@ export function ParcelDetailView({
 
         {/* ASIDE COLUMN: QR & Confirmation Summary */}
         <aside className="detail-stack">
-          <section className="card card-pad detail-stack">
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <span className="section-label">Mã QR xác nhận</span>
-              <span className={`badge ${isActive ? "badge-confirmed" : "badge-cancelled"}`}>
-                {isActive ? "Đang hiệu lực" : "Đã khóa"}
-              </span>
-            </div>
-
-            <div
-              className={`qr-preview-box${!isActive ? " revoked" : ""}`}
-              aria-label="Mã QR xác nhận nhận bưu kiện"
-              dangerouslySetInnerHTML={{ __html: parcel.qrSvg }}
-            />
-
-            <p className="field-hint" style={{ textAlign: "center" }}>
-              {isActive
-                ? "In phiếu này kẹp vào phong bì. Khi người nhận bấm Submit, mã QR & ảnh sẽ tự khóa."
-                : "Mã QR đã hết hiệu lực và toàn bộ thông tin/ảnh đã bị ẩn trên liên kết công khai."}
-            </p>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <Link
-                href={`/parcels/${parcel.id}/print`}
-                className="btn btn-primary btn-full"
-              >
-                <Printer size={15} />
-                <span>In phiếu kẹp A6 / Nhãn</span>
-              </Link>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleCopyLink}
-                >
-                  <Copy size={13} />
-                  <span>Chép link</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleDownloadQrPng}
-                >
-                  <Download size={13} />
-                  <span>Tải PNG</span>
-                </button>
+          {!trackingOnly && (
+            <section className="card card-pad detail-stack">
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span className="section-label">Mã QR xác nhận</span>
+                <span className={`badge ${isActive ? "badge-confirmed" : "badge-cancelled"}`}>
+                  {isActive ? "Đang hiệu lực" : "Đã khóa"}
+                </span>
               </div>
-              {isActive && (
-                <a
-                  href={`/c/${parcel.confirmToken}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-ghost btn-sm"
-                  style={{ justifyContent: "center" }}
-                >
-                  <span>Mở thử trang quét QR</span>
-                  <ExternalLink size={12} />
-                </a>
-              )}
-            </div>
-          </section>
 
-          {parcel.confirmedAt && (
+              <div
+                className={`qr-preview-box${!isActive ? " revoked" : ""}`}
+                aria-label="Mã QR xác nhận nhận bưu kiện"
+                dangerouslySetInnerHTML={{ __html: parcel.qrSvg }}
+              />
+
+              <p className="field-hint" style={{ textAlign: "center" }}>
+                {isActive
+                  ? "In phiếu này kẹp vào phong bì. Khi người nhận bấm Submit, mã QR & ảnh sẽ tự khóa."
+                  : "Mã QR đã hết hiệu lực và toàn bộ thông tin/ảnh đã bị ẩn trên liên kết công khai."}
+              </p>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <Link
+                  href={`/parcels/${parcel.id}/print`}
+                  className="btn btn-primary btn-full"
+                >
+                  <Printer size={15} />
+                  <span>In phiếu kẹp A6 / Nhãn</span>
+                </Link>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleCopyLink}
+                  >
+                    <Copy size={13} />
+                    <span>Chép link</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleDownloadQrPng}
+                  >
+                    <Download size={13} />
+                    <span>Tải PNG</span>
+                  </button>
+                </div>
+                {isActive && (
+                  <a
+                    href={`/c/${parcel.confirmToken}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-ghost btn-sm"
+                    style={{ justifyContent: "center" }}
+                  >
+                    <span>Mở thử trang quét QR</span>
+                    <ExternalLink size={12} />
+                  </a>
+                )}
+              </div>
+            </section>
+          )}
+
+          {!trackingOnly && parcel.confirmedAt && (
             <section className="card card-pad detail-stack" style={{ gap: 10 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <CheckCircle2
@@ -874,10 +903,10 @@ export function ParcelDetailView({
             </section>
           )}
 
-          <section className="card card-pad detail-stack" style={{ gap: 8 }}>
-            <span className="section-label">Quản lý bưu kiện</span>
-            {isActive && (
-              <>
+          {(isActive || canDelete) && (
+            <section className="card card-pad detail-stack" style={{ gap: 8 }}>
+              <span className="section-label">Quản lý bưu kiện</span>
+              {canEdit && (
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm btn-full"
@@ -886,6 +915,8 @@ export function ParcelDetailView({
                   <RefreshCw size={14} />
                   <span>Tạo lại mã QR mới</span>
                 </button>
+              )}
+              {isActive && (
                 <button
                   type="button"
                   className="btn btn-danger btn-sm btn-full"
@@ -894,20 +925,20 @@ export function ParcelDetailView({
                   <XCircle size={14} />
                   <span>Hủy bưu kiện</span>
                 </button>
-              </>
-            )}
-            {(userRole === "admin" || parcel.status === "draft") && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm btn-full"
-                style={{ color: "var(--danger)" }}
-                onClick={handleDeleteParcel}
-              >
-                <Trash2 size={14} />
-                <span>Xóa vĩnh viễn</span>
-              </button>
-            )}
-          </section>
+              )}
+              {canDelete && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm btn-full"
+                  style={{ color: "var(--danger)" }}
+                  onClick={handleDeleteParcel}
+                >
+                  <Trash2 size={14} />
+                  <span>Xóa vĩnh viễn</span>
+                </button>
+              )}
+            </section>
+          )}
         </aside>
       </div>
 
@@ -1126,17 +1157,20 @@ export function ParcelDetailView({
           className="modal-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label="Sửa thông tin hồ sơ"
-          onClick={() => {
-            if (!savingEdit) setEditModal(false);
+          aria-label={editHeading}
+          onClick={closeEditModal}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") closeEditModal();
           }}
         >
           <div className="modal-card wide" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <h3>Sửa thông tin hồ sơ</h3>
-                <div className="field-hint">
-                  Mã QR hiện tại vẫn được giữ nguyên sau khi lưu.
+                <h3>{editHeading}</h3>
+                <div className="field-hint" style={{ overflowWrap: "anywhere" }}>
+                  {trackingOnly
+                    ? `Giữ nguyên vận đơn ${parcel.trackingNumber} và lịch sử hành trình.`
+                    : "Mã QR hiện tại vẫn được giữ nguyên sau khi lưu."}
                 </div>
               </div>
               <button
@@ -1144,7 +1178,7 @@ export function ParcelDetailView({
                 className="btn btn-ghost btn-icon-sm"
                 aria-label="Đóng"
                 disabled={savingEdit}
-                onClick={() => setEditModal(false)}
+                onClick={closeEditModal}
               >
                 <X size={18} />
               </button>
@@ -1165,6 +1199,11 @@ export function ParcelDetailView({
               }}
             >
               <div className="modal-body">
+                {trackingOnly && (
+                  <p className="alert alert-info">
+                    Khi nâng cấp, hệ thống tạo mã QR xác nhận và bật nhắc quá hạn tính từ ngày gửi ban đầu ({formatDateVN(parcel.sentAt || parcel.createdAt)}), kể cả khi bưu điện đã giao hàng. Liên kết theo dõi cũ sẽ hết hiệu lực.
+                  </p>
+                )}
                 <div className="form-grid">
                   <div className="field col-span-2">
                     <label className="field-label" htmlFor="ed-title">
@@ -1172,6 +1211,7 @@ export function ParcelDetailView({
                     </label>
                     <input
                       id="ed-title"
+                      autoFocus={trackingOnly}
                       type="text"
                       className="input"
                       required
@@ -1230,6 +1270,18 @@ export function ParcelDetailView({
                       onChange={(e) => setEditOverdueDays(Number(e.target.value) || 3)}
                     />
                   </div>
+                  {trackingOnly && (
+                    <div className="field col-span-2">
+                      <label className="field-label" htmlFor="ed-contact">Người nhận (nếu có)</label>
+                      <input
+                        id="ed-contact"
+                        type="text"
+                        className="input"
+                        value={editRecipientContact}
+                        onChange={(e) => setEditRecipientContact(e.target.value)}
+                      />
+                    </div>
+                  )}
                   <div className="field col-span-2">
                     <label className="field-label" htmlFor="ed-notes">
                       Ghi chú nội bộ
@@ -1254,9 +1306,11 @@ export function ParcelDetailView({
                     }}
                   >
                     <div>
-                      <span className="field-label">Danh mục đầu mục</span>
+                      <span className="field-label">{trackingOnly ? "Danh mục hồ sơ *" : "Danh mục đầu mục"}</span>
                       <div className="field-hint">
-                        Ảnh thumbnail đã gắn cho các đầu mục cũ sẽ được giữ nguyên.
+                        {trackingOnly
+                          ? "Nhập ít nhất một tài liệu cần kiểm đếm."
+                          : "Ảnh thumbnail đã gắn cho các đầu mục cũ sẽ được giữ nguyên."}
                       </div>
                     </div>
                     <button
@@ -1294,6 +1348,9 @@ export function ParcelDetailView({
                           type="text"
                           className="input"
                           style={{ height: 36 }}
+                          data-item-title
+                          aria-label={`Đầu mục ${idx + 1}`}
+                          required={trackingOnly && editItems.length === 1}
                           placeholder={`Đầu mục ${idx + 1}`}
                           value={it.title}
                           onChange={(e) =>
@@ -1347,7 +1404,7 @@ export function ParcelDetailView({
                   type="button"
                   className="btn btn-secondary"
                   disabled={savingEdit}
-                  onClick={() => setEditModal(false)}
+                  onClick={closeEditModal}
                 >
                   Hủy
                 </button>
@@ -1356,7 +1413,7 @@ export function ParcelDetailView({
                   className="btn btn-primary"
                   disabled={savingEdit}
                 >
-                  {savingEdit ? "Đang lưu…" : "Lưu thay đổi"}
+                  {savingEdit ? "Đang lưu…" : trackingOnly ? "Nâng cấp hồ sơ" : "Lưu thay đổi"}
                 </button>
               </div>
             </form>

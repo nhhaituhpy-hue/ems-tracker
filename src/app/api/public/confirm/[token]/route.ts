@@ -53,7 +53,7 @@ export async function GET(
               sent_at, status, confirmed_at, confirmed_by_name,
               confirmed_by_dept, confirm_method, created_at
        FROM parcels
-       WHERE confirm_token = ?`
+       WHERE tracking_only = 0 AND confirm_token = ?`
     )
     .get(token) as ParcelPublicRow | undefined;
 
@@ -216,7 +216,7 @@ export async function POST(
   const parcel = db
     .prepare(
       `SELECT id, code, status, recipient_dept, confirmed_at
-       FROM parcels WHERE confirm_token = ?`
+       FROM parcels WHERE tracking_only = 0 AND confirm_token = ?`
     )
     .get(token) as
     | {

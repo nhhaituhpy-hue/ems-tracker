@@ -4,22 +4,63 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Eye,
   FileEdit,
   Truck,
   XCircle,
 } from "lucide-react";
-import { STATUS_LABELS } from "@/lib/format";
+import { formatMilestone, STATUS_LABELS } from "@/lib/format";
 import type { ParcelStatus } from "@/lib/types";
+
+function milestoneBadgeClass(milestone: string): string {
+  switch ((milestone || "").toLowerCase()) {
+    case "delivered":
+      return "badge-confirmed";
+    case "in_transit":
+    case "out_for_delivery":
+      return "badge-in_transit";
+    case "failed_attempt":
+    case "exception":
+      return "badge-partial";
+    case "expired":
+      return "badge-cancelled";
+    default:
+      return "badge-draft";
+  }
+}
+
+export function MilestoneBadge({ milestone }: { milestone: string }) {
+  return (
+    <span className={`badge ${milestoneBadgeClass(milestone)}`}>
+      <Truck size={12} strokeWidth={1.8} />
+      {formatMilestone(milestone) || "Chưa có dữ liệu"}
+    </span>
+  );
+}
 
 export function StatusBadge({
   status,
+  trackingOnly = false,
   isOverdue = false,
   elapsedDays,
 }: {
   status: ParcelStatus;
+  trackingOnly?: boolean;
   isOverdue?: boolean;
   elapsedDays?: number;
 }) {
+  if (trackingOnly) {
+    return (
+      <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
+        <span className="badge badge-neutral">
+          <Eye size={12} strokeWidth={1.8} />
+          Chỉ theo dõi
+        </span>
+        {status === "cancelled" && <StatusBadge status="cancelled" />}
+      </span>
+    );
+  }
+
   if (isOverdue && status === "in_transit") {
     return (
       <span className="badge badge-overdue">

@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
-import { formatDateTimeVN, formatSenderDisplay, STATUS_LABELS } from "@/lib/format";
+import { formatDateTimeVN, formatMilestone, formatSenderDisplay, STATUS_LABELS } from "@/lib/format";
 import { listParcels } from "@/lib/parcels";
 
 export const dynamic = "force-dynamic";
@@ -54,22 +54,28 @@ export async function GET(req: NextRequest) {
     "Ngày tạo",
   ];
 
-  const rows = parcels.map((p) => [
+  const reportParcels = searchParams.get("scope") === "logbook"
+    ? parcels.filter((p) => !p.trackingOnly)
+    : parcels;
+  const rows = reportParcels.map((p) => [
     p.code,
     p.title,
-    STATUS_LABELS[p.status],
-    p.isOverdue ? `Có (${p.elapsedDays}/${p.overdueDays} ngày)` : "Không",
+    p.trackingOnly
+      ? ["Chỉ theo dõi", p.status === "cancelled" && STATUS_LABELS.cancelled,
+          formatMilestone(p.trackingMilestone) || "Chưa có dữ liệu"].filter(Boolean).join(" · ")
+      : STATUS_LABELS[p.status],
+    p.trackingOnly ? "" : p.isOverdue ? `Có (${p.elapsedDays}/${p.overdueDays} ngày)` : "Không",
     p.trackingNumber,
     p.carrier,
-    p.shippingFee ?? "",
-    formatSenderDisplay(p.senderName, p.senderUnit),
-    p.recipientDept,
-    p.itemCount,
-    p.checkedCount,
+    p.trackingOnly ? "" : p.shippingFee ?? "",
+    p.trackingOnly ? "" : formatSenderDisplay(p.senderName, p.senderUnit),
+    p.trackingOnly ? "" : p.recipientDept,
+    p.trackingOnly ? "" : p.itemCount,
+    p.trackingOnly ? "" : p.checkedCount,
     formatDateTimeVN(p.sentAt),
-    formatDateTimeVN(p.confirmedAt),
-    p.confirmedByName,
-    p.confirmMethod === "qr"
+    p.trackingOnly ? "" : formatDateTimeVN(p.confirmedAt),
+    p.trackingOnly ? "" : p.confirmedByName,
+    p.trackingOnly ? "" : p.confirmMethod === "qr"
       ? "Quét QR"
       : p.confirmMethod === "manual"
         ? "Thủ công"
@@ -102,7 +108,7 @@ export async function GET(req: NextRequest) {
   sheet.columns = [
     { header: headers[0], width: 17 },
     { header: headers[1], width: 34 },
-    { header: headers[2], width: 18 },
+    { header: headers[2], width: reportParcels.some((p) => p.trackingOnly) ? 52 : 18 },
     { header: headers[3], width: 18 },
     { header: headers[4], width: 18 },
     { header: headers[5], width: 12 },

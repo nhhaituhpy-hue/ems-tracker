@@ -163,11 +163,11 @@ export function computeElapsedDays(
 }
 
 export function isParcelOverdue(
-  parcel: { status: ParcelStatus; sent_at: string | null; overdue_days: number },
+  parcel: { status: ParcelStatus; sent_at: string | null; overdue_days: number; tracking_only?: number },
   businessDaysOnly: boolean,
   now: Date = new Date()
 ): { isOverdue: boolean; elapsedDays: number } {
-  if (parcel.status !== "in_transit" || !parcel.sent_at) {
+  if (parcel.tracking_only || parcel.status !== "in_transit" || !parcel.sent_at) {
     return { isOverdue: false, elapsedDays: 0 };
   }
   const elapsedDays = computeElapsedDays(parcel.sent_at, businessDaysOnly, now);
@@ -213,6 +213,7 @@ interface RawParcelRow {
   recipient_address: string;
   notes: string;
   status: ParcelStatus;
+  tracking_only: number;
   tracking_number: string;
   carrier: string;
   tracking_milestone: string;
@@ -353,6 +354,7 @@ export function listParcels(
   counts: {
     all: number;
     draft: number;
+    tracking_only: number;
     in_transit: number;
     overdue: number;
     confirmed: number;
@@ -389,6 +391,8 @@ export function listParcels(
       recipientDept: row.recipient_dept,
       recipientContact: row.recipient_contact,
       status: row.status,
+      trackingOnly: !!row.tracking_only,
+      trackingMilestone: row.tracking_milestone || "",
       trackingNumber: row.tracking_number,
       carrier: row.carrier,
       shippingFee: row.shipping_fee,
@@ -411,6 +415,7 @@ export function listParcels(
   const counts = {
     all: allSummaries.length,
     draft: 0,
+    tracking_only: 0,
     in_transit: 0,
     overdue: 0,
     confirmed: 0,
@@ -418,7 +423,8 @@ export function listParcels(
     cancelled: 0,
   };
   for (const p of allSummaries) {
-    counts[p.status] += 1;
+    if (p.trackingOnly && p.status !== "cancelled") counts.tracking_only += 1;
+    else counts[p.status] += 1;
     if (p.isOverdue) counts.overdue += 1;
   }
 
@@ -445,6 +451,8 @@ export function listParcels(
     if (filters.status && filters.status !== "all") {
       if (filters.status === "overdue") {
         if (!p.isOverdue) return false;
+      } else if (p.trackingOnly && p.status !== "cancelled") {
+        if (filters.status !== "tracking_only") return false;
       } else if (p.status !== filters.status) {
         return false;
       }
@@ -507,7 +515,7 @@ export function listLogbook(
         : `Tài khoản: ${viewer.displayName}`;
 
   // First query without single-unit filter so station switcher pills stay visible
-  const { parcels: allScopedFiltered } = listParcels(
+  const { parcels: scoped } = listParcels(
     {
       dateField,
       status: filters.status,
@@ -519,6 +527,7 @@ export function listLogbook(
     viewer
   );
 
+  const allScopedFiltered = scoped.filter((p) => !p.trackingOnly);
   const breakdownMap = new Map<string, LogbookUnitBreakdown>();
   for (const p of allScopedFiltered) {
     const unitName = normalizeUnit(p.senderUnit);
@@ -771,8 +780,8 @@ export async function getParcelDetail(
 
   const overdue = isParcelOverdue(row, settings.overdueBusinessDaysOnly);
   const baseUrl = resolveAppBaseUrl(requestUrl);
-  const confirmUrl = `${baseUrl}/c/${row.confirm_token}`;
-  const qrSvg = await generateQrSvg(confirmUrl);
+  const confirmUrl = row.tracking_only ? "" : `${baseUrl}/c/${row.confirm_token}`;
+  const qrSvg = confirmUrl ? await generateQrSvg(confirmUrl) : "";
 
   return {
     id: row.id,
@@ -788,6 +797,7 @@ export async function getParcelDetail(
     recipientAddress: row.recipient_address,
     notes: row.notes,
     status: row.status,
+    trackingOnly: !!row.tracking_only,
     trackingNumber: row.tracking_number,
     carrier: row.carrier,
     shippingFee: row.shipping_fee,
@@ -798,7 +808,7 @@ export async function getParcelDetail(
     elapsedDays: overdue.elapsedDays,
     itemCount: items.length,
     checkedCount: items.filter((i) => i.isChecked).length,
-    confirmToken: row.confirm_token,
+    confirmToken: row.tracking_only ? "" : row.confirm_token,
     confirmUrl,
     qrSvg,
     tokenRevokedAt: row.token_revoked_at,

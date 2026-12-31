@@ -10,13 +10,14 @@ export async function checkAndNotifyOverdueParcels(requestUrl?: string): Promise
   parcelCodes: string[];
 }> {
   const db = getDb();
+  db.prepare("DELETE FROM zalo_ems_private WHERE expires <= ?").run(Date.now());
   const settings = getSettings();
 
   const candidates = db
     .prepare(
       `SELECT id, code, status, sent_at, overdue_days
        FROM parcels
-       WHERE status = 'in_transit'
+       WHERE tracking_only = 0 AND status = 'in_transit'
          AND sent_at IS NOT NULL
          AND overdue_notified_at IS NULL`
     )

@@ -22,6 +22,7 @@ server.listen(0, "127.0.0.1");
 await once(server, "listening");
 Object.assign(process.env, {
   DATABASE_PATH: join(dir, "test.db"),
+  UPLOAD_DIR: join(dir, "uploads"),
   APP_URL: "http://localhost",
   WEBHOOK_SECRET: "",
   WEBHOOK_URL: `http://127.0.0.1:${server.address().port}/hook`,
@@ -65,7 +66,7 @@ async function send(payload = body, auth = key) {
 }
 const find = (number) => db.prepare("SELECT * FROM parcels WHERE tracking_number=?").get(number);
 
-test("Zalo creates an in-transit QR parcel, with a safe view-only acknowledgement", async () => {
+test("group text creates a watch, no checklist or QR, safe status only", async () => {
   db.prepare("UPDATE app_settings SET value=? WHERE key=?").run("7", "default_overdue_days");
   const r = await send();
   assert.equal(r.status, 201);
@@ -80,9 +81,14 @@ test("Zalo creates an in-transit QR parcel, with a safe view-only acknowledgemen
   assert.equal(p.tracking_account, "");
   assert.equal(track.listTrackingPending()[0].id, p.id);
   const detail = await require("../src/lib/parcels.ts").getParcelDetail(p.id);
-  assert.equal(detail.items.length, 1);
-  assert.ok(detail.qrSvg.includes("<svg"));
-  assert.ok(p.confirm_token && !JSON.stringify(v).includes(p.confirm_token));
+  assert.equal(detail.trackingOnly, true);
+  assert.equal(detail.items.length, 0);
+  assert.equal(detail.qrSvg + detail.confirmToken + detail.confirmUrl, "");
+  assert.ok(!JSON.stringify(v).includes(p.confirm_token));
+  const { listParcels } = require("../src/lib/parcels.ts");
+  assert.equal(listParcels({status:"tracking_only"}).parcels[0].id, p.id);
+  assert.equal(listParcels({status:"in_transit"}).parcels.length, 0);
+  assert.equal(listParcels({}).counts.tracking_only, 1);
   assert.equal(messages.length, 0);
 });
 test("wrong group, missing auth, malformed input never enter the queue", async () => {
@@ -109,7 +115,18 @@ test("one message cannot create twice, even after editing the number; duplicates
   }
   assert.equal(find(req.trackingNumber), undefined);
 });
-test("a Zalo shipment stops tracking at delivery; overdue reminder and one-use QR remain independent", async () => {
+const now = new Date().toISOString();
+db.prepare(`INSERT INTO users(id,username,display_name,password_hash,role,created_at,updated_at)
+ VALUES ('qa','qa','QA','','admin',?,?)`).run(now,now);
+const session = require("../src/lib/auth.ts").createSession("qa");
+function change(p, data, action = "") {
+  const method = action ? "POST" : "PATCH";
+  const req = new NextRequest(`http://localhost/api/parcels/${p.id}${action}`, {
+    method, headers:{ ["cookie"]:"ems_session="+session }, body:JSON.stringify(data),
+  });
+  return require(`../src/app/api/parcels/[id]${action}/route.ts`)[method](req, {params:Promise.resolve({id:p.id})});
+}
+test("watch stops on delivery, no reminders or QR until explicit in-place upgrade", async () => {
   const req = { ...body, trackingNumber: "EH999999999VN", messageId: "delivery" };
   assert.equal((await send(req)).status, 201);
   const p = find(req.trackingNumber);
@@ -120,6 +137,36 @@ test("a Zalo shipment stops tracking at delivery; overdue reminder and one-use Q
   assert.equal(track.listTrackingPending().some(x => x.id === p.id), false);
   assert.equal(find(p.tracking_number).status, "in_transit");
   db.prepare("UPDATE parcels SET sent_at=? WHERE id=?").run("2024-01-01T00:00:00+07:00", p.id);
+  assert.equal((await check()).notified, 0);
+  assert.equal(messages.filter(m=>m.parcel.id===p.id).length,1);
+  assert.doesNotMatch(messages.find(m=>m.parcel.id===p.id).summary_text, /QR|kiểm đếm|Đội Hành chính/);
+  const publicGet = async (type, token) => require(`../src/app/api/public/${type}/[token]/route.ts`).GET(
+    new NextRequest("http://localhost/"), {params:Promise.resolve({token})});
+  assert.equal((await publicGet("confirm",p.confirm_token)).status,404);
+  const pub = await (await publicGet("status",p.status_token)).json();
+  assert.equal(pub.trackingOnly,true);
+  assert.equal(pub.isOverdue,false);
+  assert.equal(pub.trackingMilestone,"delivered");
+  assert.equal((await change(p, {}, "/regenerate-qr")).status,409);
+  assert.equal((await change(p, {confirmedByName:"QA"}, "/manual-confirm")).status,409);
+  assert.equal((await change(p,{trackingNumber:"XX1234567VN"})).status,409);
+  const data = {upgradeToFull:true, title:"Hồ sơ kỹ thuật",items:[{title:"Biên bản"}]};
+  assert.equal((await change(p,{...data,items:[]})).status,400);
+  assert.equal((await change(p,{...data,trackingNumber:"XX1234567VN"})).status,400);
+  assert.equal((await change(p,{...data,title:p.title})).status,400);
+  assert.equal((await change(p,{...data,items:[{title:p.tracking_number}]})).status,400);
+  const saved = await change(p,data);
+  assert.equal(saved.status,200);
+  const detail = (await saved.json()).parcel;
+  assert.equal(detail.trackingOnly,false);
+  assert.equal((await publicGet("status",p.status_token)).status,404);
+  assert.ok(detail.qrSvg.includes("<svg"));
+  assert.equal(detail.trackingAccount,"backup2");
+  assert.equal(detail.trackingTrackerId,"test-tracker");
+  assert.equal(detail.trackingMilestone,"delivered");
+  assert.equal(find(req.trackingNumber).tracking_version,0);
+  assert.equal((await change(p,data)).status,409);
+  assert.equal(track.listTrackingPending().some(x=>x.id===p.id),false);
   assert.equal((await check()).notified, 1);
   assert.equal((await check()).notified, 0);
   const confirm = () => {
@@ -128,7 +175,7 @@ test("a Zalo shipment stops tracking at delivery; overdue reminder and one-use Q
     form.set("checkedItemIds", JSON.stringify([db.prepare("SELECT id FROM parcel_items WHERE parcel_id=?").get(p.id).id]));
     return require("../src/app/api/public/confirm/[token]/route.ts").POST(
       new NextRequest("http://localhost/", { method: "POST", body: form }),
-      { params: Promise.resolve({ token: p.confirm_token }) }
+      { params: Promise.resolve({ token: detail.confirmToken }) }
     );
   };
   assert.equal((await confirm()).status, 200);
@@ -140,14 +187,48 @@ test("a Zalo shipment stops tracking at delivery; overdue reminder and one-use Q
 });
 test("failed creation rolls back the command receipt and does not block a retry", async () => {
   const input = { ...body, messageId: "rollback", trackingNumber: "EE444444444VN" };
-  db.exec(`CREATE TRIGGER fail_checklist BEFORE INSERT ON parcel_items
-    BEGIN SELECT RAISE(ABORT, 'no checklist'); END`);
+  db.exec(`CREATE TRIGGER fail_event BEFORE INSERT ON parcel_events
+    BEGIN SELECT RAISE(ABORT, 'no event'); END`);
   try {
-    await assert.rejects(send(input), /no checklist/);
+    await assert.rejects(send(input), /no event/);
     assert.equal(find(input.trackingNumber), undefined);
   } finally {
-    db.exec("DROP TRIGGER fail_checklist");
+    db.exec("DROP TRIGGER fail_event");
   }
   assert.equal((await send(input)).status, 201);
   assert.equal((await send({ ...input, messageId: "unrelated" })).status, 409);
+});
+test("photo privacy, active tracker history, deduplication and promotion", async () => {
+  const { createWatch } = require("../src/lib/ems-watch.ts");
+  const { listParcels, listLogbook, getParcelDetail } = require("../src/lib/parcels.ts");
+  const input = {trackingNumber:"EA777777777VN",senderName:"Private sender",recipientName:"Private recipient",
+    carrier:"EMS",shippingFee:76543,receipt:{buffer:Buffer.from("local photo fixture"),mime:"image/png"}};
+  const submit = db.transaction(() => createWatch(input));
+  assert.equal(submit.immediate().state,"created");
+  assert.equal(submit.immediate().state,"duplicate");
+  const p = find(input.trackingNumber);
+  assert.equal((await send({...body,messageId:"from-text",trackingNumber:input.trackingNumber})).status,409);
+  const details = await getParcelDetail(p.id);
+  assert.equal(details.receiptAttachments.length,1);
+  assert.equal(details.senderName,input.senderName);
+  const view = {role:"admin",unit:"",displayName:"qa"};
+  assert.ok(listParcels({},view).parcels.some(r=>r.id===p.id));
+  assert.ok(!JSON.stringify(listLogbook({},view)).includes(input.trackingNumber));
+  const pub = await require("../src/app/api/public/status/[token]/route.ts").GET(
+    new NextRequest("http://localhost/"), {params:Promise.resolve({token:p.status_token})});
+  assert.doesNotMatch(JSON.stringify(await pub.json()), /Private sender|Private recipient|76543|shipping_receipt/);
+  const update={trackingNumber:input.trackingNumber,parcelId:p.id,trackingVersion:0,trackingAccount:"backup",
+    trackerId:"retained",milestone:"in_transit",events:[{status:"In transit",datetime:"2026-01-05T15:10:00+07:00"}]};
+  assert.ok((await track.applyTrackingUpdate(update)).changed);
+  const before=find(input.trackingNumber);
+  const next={upgradeToFull:true,title:"Hồ sơ thiết bị",items:[{title:"Phiếu giao nhận"}]};
+  const saved = await change(p,next);
+  assert.equal(saved.status,200);
+  const after=find(input.trackingNumber);
+  for(const key of ["id","tracking_account","tracking_tracker_id","tracking_events_json","tracking_version","tracking_checked_at","sent_at"]) {
+    assert.equal(after[key],before[key],key);
+  }
+  const pending = track.listTrackingPending().find(r=>r.id===p.id);
+  assert.equal(pending.trackingAccount,"backup");assert.equal(pending.trackerId,"retained");
+  assert.equal((await getParcelDetail(p.id)).receiptAttachments.length,1);
 });

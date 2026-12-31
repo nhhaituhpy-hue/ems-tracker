@@ -80,6 +80,8 @@ export interface ParcelSummaryDTO {
   recipientDept: string;
   recipientContact: string;
   status: ParcelStatus;
+  trackingOnly: boolean;
+  trackingMilestone: string;
   trackingNumber: string;
   carrier: string;
   shippingFee: number | null;
@@ -120,7 +122,6 @@ export interface ParcelDetailDTO extends ParcelSummaryDTO {
   confirmIp: string;
   createdBy: string | null;
   createdByName: string;
-  trackingMilestone: string;
   trackingStatusCode: string;
   trackingEvents: ParcelTrackingEvent[];
   trackingCheckedAt: string | null;
@@ -304,6 +305,8 @@ export interface PublicStatusResponse {
   code: string;
   title: string;
   status: ParcelStatus;
+  trackingOnly: boolean;
+  trackingMilestone: string;
   isOverdue: boolean;
   elapsedDays: number;
   overdueDays: number;

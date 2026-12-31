@@ -99,6 +99,8 @@ test("old CHECK is rebuilt to allow backup2 without losing data, indexes, trigge
   for (const name of ["idx_parcels_status","idx_parcels_confirm_token","idx_parcels_tracking_number","idx_parcels_created_at","idx_parcels_status_token","idx_parcel_items_parcel_id"]) {
     assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?").get(name), name);
   }
+  assert.equal(db.prepare("SELECT tracking_only FROM parcels WHERE id='p1'").get().tracking_only,0);
+  assert.equal(db.prepare("SELECT count(*) n FROM zalo_ems_private").get().n,0);
   assert.equal(db.pragma("foreign_keys", { simple: true }), 1);
   assert.throws(() => db.prepare("INSERT INTO parcel_items(id,parcel_id,title) VALUES ('bad','missing','x')").run(), /FOREIGN KEY/);
   db.prepare("UPDATE parcels SET tracking_account='backup2' WHERE id='p1'").run();

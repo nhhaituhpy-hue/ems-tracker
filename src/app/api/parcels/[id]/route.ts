@@ -4,6 +4,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { canAccessParcel, requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import {
+  generateConfirmToken,
+  generateStatusToken,
   getParcelDetail,
   logParcelEvent,
   normalizeTrackingNumber,
@@ -46,6 +48,7 @@ export async function PATCH(
   const db = getDb();
 
   let body: {
+    upgradeToFull?: boolean;
     title?: string;
     senderName?: string;
     senderUnit?: string;
@@ -81,6 +84,7 @@ export async function PATCH(
     | {
         id: string;
         status: string;
+        tracking_only: number;
         tracking_number: string;
         carrier: string;
         shipping_fee: number | null;
@@ -112,6 +116,22 @@ export async function PATCH(
   }
 
   const now = new Date().toISOString();
+  const upgrade = body?.upgradeToFull === true;
+  if (Boolean(existing.tracking_only) !== upgrade || (upgrade && existing.status !== "in_transit")) {
+    return NextResponse.json({ error: "Vui lòng kiểm tra lại loại vận đơn và tải lại trang." }, { status: 409 });
+  }
+  const meaningful = (value: unknown) => {
+    if (typeof value !== "string" || !/[\p{L}\p{N}]/u.test(value)) return false;
+    const key = normalizeTrackingNumber(value);
+    return key !== normalizeTrackingNumber(existing.tracking_number) && key !== normalizeTrackingNumber(existing.title);
+  };
+  if (upgrade && (
+    body.trackingNumber !== undefined || body.sentAt !== undefined || body.sentDate !== undefined ||
+    !meaningful(body.title) || !Array.isArray(body.items) ||
+    !body.items.length || body.items.some(it => !meaningful(it?.title))
+  )) {
+    return NextResponse.json({ error: "Nhập tiêu đề và danh mục hồ sơ. Không đổi mã hoặc ngày gửi khi nâng cấp." }, { status: 400 });
+  }
   const isEditableContent =
     existing.status === "draft" || existing.status === "in_transit";
 
@@ -155,6 +175,14 @@ export async function PATCH(
   const updateTx = db.transaction(() => {
     const conflict = trackingConflict(normalized, auth.user, id);
     if (conflict) return conflict;
+    if (upgrade) {
+      // Rotate the group view-only link before exposing the new internal checklist.
+      const converted = db.prepare(`UPDATE parcels SET tracking_only=0, confirm_token=?, status_token=?, created_by=?
+        WHERE id=? AND tracking_only=1 AND status='in_transit' AND tracking_number=?`)
+        .run(generateConfirmToken(), generateStatusToken(), auth.user.id, id, existing.tracking_number);
+      if (!converted.changes) return "Vận đơn đã thay đổi. Vui lòng tải lại trang.";
+      logParcelEvent(id, "upgraded", auth.user.displayName, "Nâng cấp vận đơn thành hồ sơ có QR");
+    }
     db.prepare(
       `UPDATE parcels
        SET title = ?,
